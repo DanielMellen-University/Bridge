@@ -89,6 +89,11 @@ fun run_sync(rest)
     for line in report.plan_lines(actions)
         print(line)
     print(report.plan_summary(actions))
+    if len(failures) > 0
+        for p in failures
+            eprint("bridge: cannot write dest: {p}")
+        eprint("bridge: sync did not finish")
+        os.exit(3)
 
 fun main()
     let args = os.args()
