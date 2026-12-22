@@ -2,7 +2,7 @@
 
 ## Goal
 
-Bridge keeps two folders the same. Later it will copy changes one way or both ways, keep both copies on a conflict, move deleted files to a trash folder, skip paths by ignore rules, survive an interrupted run, log each sync and undo the last one. This note covers what `scan` does now and the choices that later steps build on.
+Bridge keeps two folders the same. It copies changes one way now. Later it will copy both ways, keep both copies on a conflict, move deleted files to a trash folder, skip paths by ignore rules, survive an interrupted run, log each sync and undo the last one. This note covers what `scan` and one-way `sync` do now and the choices that later steps build on.
 
 ## Layout
 
@@ -12,6 +12,8 @@ Bridge keeps two folders the same. Later it will copy changes one way or both wa
 | `src/scan.relic` | root checks and the tree walk |
 | `src/compare.relic` | pairs paths from both trees and decides each status |
 | `src/report.relic` | output lines and the summary |
+| `src/plan.relic` | turns a comparison into a list of sync actions |
+| `src/apply.relic` | carries out a sync plan |
 | `tests/check.cmake` | runs `bridge` and checks stdout, stderr and exit code |
 
 The build uses Relic's CMake support (`relic_add_program`). Relic is pinned to commit `c0759ada29ecb3720e6f0d2469b5c3791b15d02a`, fetched by CMake, or taken from `-DRELIC_SOURCE_DIR`.
@@ -54,6 +56,28 @@ The status is padded to 14 columns. Folders end in `/`, except a `type-changed` 
 | 2 | usage error |
 | 3 | bad root or unreadable path |
 
+## One-way sync
+
+`sync SOURCE DEST` checks SOURCE the same way scan checks a root. DEST may be missing; if it exists it must be a folder and be listable. Both trees are scanned and compared, with SOURCE as the left side.
+
+The plan is built from the comparison rows, in path order:
+
+| Row | Action |
+|---|---|
+| only in SOURCE, a folder | `mkdir` |
+| only in SOURCE, a file | `copy` |
+| on both sides with different bytes | `update` |
+| a file on one side and a folder on the other | `conflict` |
+| only in DEST | none, the path is left alone |
+
+Path order puts a folder before anything inside it, so `mkdir` runs before the files that go in it.
+
+Before anything is written, sync stops if there is a conflict (exit 1, nothing copied) or if a source file the plan copies cannot be read (exit 3). Then a missing DEST is created, and each action is applied. A copy reads the source file whole and writes it whole, so binary files and line endings are kept. An action that fails is recorded and the rest still run; if any failed, sync lists them and exits 3.
+
+The output lists every planned action, then a summary with the number of files copied, files updated and folders created, or `nothing to copy`. If some writes failed, the listed actions are the planned ones, and the failures are on standard error.
+
+One-way sync does not delete anything in DEST and does not yet write to a temporary file first, so an interrupted copy can leave a partial file. Safe writes are planned for a later step.
+
 ## Relic limits that shape later steps
 
 - No modification times, and no way to set them. Change detection must use contents and sizes, and the record of the last sync must store a content fingerprint.
@@ -67,6 +91,6 @@ The status is padded to 14 columns. Folders end in `/`, except a `type-changed` 
 ## Planned shape
 
 - A scan result is a map from relative path to kind and size. Sync will add a fingerprint per file and reuse the walk and comparison.
-- One-way and two-way sync will turn the comparison into a plan: a list of actions (copy, make folder, move to trash, keep both). Preview prints the plan, and sync applies it.
+- Two-way sync will extend the plan with more actions (move to trash, keep both). Preview prints the plan, and sync applies it.
 - The last-sync record will list each path with its fingerprint, stored in a file inside or beside the folders.
 - Conflict copies will be named after the path with the side added, for example `notes.txt.left` and `notes.txt.right`.
