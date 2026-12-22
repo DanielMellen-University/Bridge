@@ -2,7 +2,7 @@
 
 Bridge keeps two folders the same. It compares file contents, not dates, keeps both copies when both sides changed a file, and can show planned changes before it applies them.
 
-Bridge is written in [Relic](https://github.com/DanielMellen-University/Relic). So far it has one command, `scan`, which lists how two folders differ.
+Bridge is written in [Relic](https://github.com/DanielMellen-University/Relic). It has two commands: `scan`, which lists how two folders differ, and `sync`, which copies new and changed files from one folder to another.
 
 ## Build
 
@@ -50,14 +50,36 @@ right-only    old/scan.png
 
 When the folders match it prints `no differences`.
 
+## Sync one way
+
+```sh
+bridge sync SOURCE DEST
+```
+
+Copies every file that is only in SOURCE, and every file whose bytes differ, into DEST. New folders are made, including empty ones. Files that are only in DEST are left alone, and nothing in SOURCE is changed. If DEST does not exist it is created, with any missing parent folders.
+
+Each line is one change:
+
+```
+$ bridge sync photos photos-backup
+mkdir         2026/new/
+copy          2026/new/a.jpg
+update        2026/trip.jpg
+synced: 1 copied, 1 updated, 1 folder created
+```
+
+When DEST already has everything, it prints `nothing to copy`. Running sync again after a successful sync changes nothing.
+
+If a path is a file on one side and a folder on the other, sync reports each such conflict, copies nothing and exits 1. If a path cannot be read, sync stops before writing anything and exits 3. If a file cannot be written to DEST, the other changes still run, the files that failed are listed and sync exits 3.
+
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
-| 0 | the folders are the same, or help or version was printed |
-| 1 | scan found differences |
+| 0 | the folders are the same, sync finished, or help or version was printed |
+| 1 | scan found differences, or sync stopped on a conflict |
 | 2 | wrong command or arguments |
-| 3 | a folder is missing or not a folder, or a path could not be read |
+| 3 | a folder is missing or not a folder, a path could not be read, or sync could not write a file |
 
 Errors go to standard error. When a path cannot be read, scan stops with exit 3 and prints no list.
 
@@ -77,7 +99,7 @@ bridge scan -- -left -right
 
 ## More
 
-- [DESIGN.md](DESIGN.md) describes the scan and the planned design.
+- [DESIGN.md](DESIGN.md) describes the scan, one-way sync and the planned design.
 - [BACKLOG.md](BACKLOG.md) lists the planned work.
 
 ## License
