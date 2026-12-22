@@ -13,6 +13,11 @@ fun usage()
     print("commands:")
     print("  scan LEFT RIGHT   list the paths that differ between LEFT and RIGHT")
 
+fun usage_error(message)
+    eprint("bridge: {message}")
+    eprint(USAGE)
+    os.exit(2)
+
 fun main()
     let args = os.args()
     if len(args) == 0 or args[0] == "--help" or args[0] == "-h" or args[0] == "help"
@@ -21,8 +26,11 @@ fun main()
     if args[0] == "--version" or args[0] == "version"
         print("bridge {VERSION}")
         return
-    eprint("bridge: unknown command '{args[0]}'")
-    eprint(USAGE)
-    os.exit(2)
+    if args[0] == "scan"
+        if len(args) != 3
+            usage_error("scan needs two folders, LEFT and RIGHT")
+        print("scan {args[1]} {args[2]}")
+        return
+    usage_error("unknown command '{args[0]}'")
 
 main()
