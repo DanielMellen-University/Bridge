@@ -66,4 +66,25 @@ expect(differences 1 "${diff_out}" "" scan diff_a diff_b)
 set(swapped_out "changed       changed.txt\nleft-only     kind/inner/\nleft-only     kind/inner/y.txt\ntype-changed  kind_file.txt\nright-only    left.txt\nleft-only     new_dir/\nright-only    only_dir/\nright-only    only_dir/x.txt\nleft-only     right.txt\nchanged       same_size.txt\n10 differences: 4 only in left, 3 only in right, 2 changed, 1 type changed\n")
 expect(differences_swapped 1 "${swapped_out}" "" scan diff_b diff_a)
 
+# Bad roots and bad options.
+put(not_a_folder.txt "x")
+expect(missing_left 3 "" "bridge: left folder 'missing' does not exist\n" scan missing same_b)
+expect(missing_right 3 "" "bridge: right folder 'missing' does not exist\n" scan same_a missing)
+expect(file_as_left 3 "" "bridge: left path 'not_a_folder.txt' is not a folder\n" scan not_a_folder.txt same_b)
+expect(file_as_right 3 "" "bridge: right path 'not_a_folder.txt' is not a folder\n" scan same_a not_a_folder.txt)
+expect(unknown_option 2 "" "bridge: unknown option '--deep' for scan (use -- before a folder name starting with '-')\n${usage}" scan --deep same_b)
+
+# "--" lets a folder name start with a dash.
+file(MAKE_DIRECTORY "${TMP}/-dash_a" "${TMP}/-dash_b")
+put(-dash_a/f.txt "f")
+put(-dash_b/f.txt "f")
+expect(dash_folder 0 "no differences\n" "" scan -- -dash_a -dash_b)
+expect(dash_folder_without_dashes 2 "" "bridge: unknown option '-dash_a' for scan (use -- before a folder name starting with '-')\n${usage}" scan -dash_a -dash_b)
+
+# Folder names with spaces.
+file(MAKE_DIRECTORY "${TMP}/spaced a" "${TMP}/spaced b")
+put("spaced a/my file.txt" "1")
+put("spaced b/my file.txt" "2")
+expect(spaced_names 1 "changed       my file.txt\n1 difference: 0 only in left, 0 only in right, 1 changed, 0 type changed\n" "" scan "spaced a" "spaced b")
+
 message(STATUS "bridge checks passed: ${checks}")
