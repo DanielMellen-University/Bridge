@@ -233,4 +233,27 @@ expect(sync_binary 0 "update        b.dat\nupdate        long.dat\nsynced: 0 cop
 expect_same_bytes(sync_binary bin_s/b.dat bin_d/b.dat)
 expect_same_bytes(sync_binary bin_s/long.dat bin_d/long.dat)
 
+
+# Type conflicts stop the sync before anything is copied.
+file(MAKE_DIRECTORY "${TMP}/tc_s/x" "${TMP}/tc_d")
+put(tc_s/x/in.txt "in\n")
+put(tc_s/other.txt "other\n")
+put(tc_d/x "file\n")
+expect(sync_folder_over_file 1 "" "bridge: conflict at x: a file on one side and a folder on the other\nbridge: sync stopped and copied nothing\n" sync tc_s tc_d)
+expect_text(sync_folder_over_file tc_d/x "file\n")
+expect_missing(sync_folder_over_file tc_d/other.txt)
+
+file(MAKE_DIRECTORY "${TMP}/tf_d/x/y" "${TMP}/tf_s")
+put(tf_s/x "file\n")
+put(tf_d/x/y/z.txt "z\n")
+expect(sync_file_over_folder 1 "" "bridge: conflict at x: a file on one side and a folder on the other\nbridge: sync stopped and copied nothing\n" sync tf_s tf_d)
+expect_text(sync_file_over_folder tf_d/x/y/z.txt "z\n")
+
+file(MAKE_DIRECTORY "${TMP}/tm_s/p/q" "${TMP}/tm_d/p" "${TMP}/tm_s/r")
+put(tm_s/a.txt "a")
+put(tm_d/p/q "q")
+put(tm_d/r "r")
+expect(sync_two_conflicts 1 "" "bridge: conflict at p/q: a file on one side and a folder on the other\nbridge: conflict at r: a file on one side and a folder on the other\nbridge: sync stopped and copied nothing\n" sync tm_s tm_d)
+expect_missing(sync_two_conflicts tm_d/a.txt)
+
 message(STATUS "bridge checks passed: ${checks}")
