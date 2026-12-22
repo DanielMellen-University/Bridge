@@ -50,3 +50,23 @@ fun plan_lines(actions)
     for a in actions
         append(out, pad(a.kind) + a.shown)
     return out
+
+# Summary of a sync: how many files were copied and updated and how many
+# folders were created.
+fun plan_summary(actions)
+    let copied = 0
+    let updated = 0
+    let made = 0
+    for a in actions
+        if a.kind == "copy"
+            copied = copied + 1
+        else if a.kind == "update"
+            updated = updated + 1
+        else if a.kind == "mkdir"
+            made = made + 1
+    if copied + updated + made == 0
+        return "nothing to copy"
+    let folders = "folders"
+    if made == 1
+        folders = "folder"
+    return "synced: {copied} copied, {updated} updated, {made} {folders} created"
