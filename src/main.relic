@@ -51,10 +51,15 @@ fun run_sync(rest)
     if files.exists(dest) and not files.is_dir(dest)
         eprint("bridge: dest path '{dest}' is not a folder")
         os.exit(3)
-    let d = {entries: {}, errors: []}
-    if files.exists(dest)
-        d = scan.scan(dest)
+    let dest_missing = not files.exists(dest)
     let s = scan.scan(source)
+    let d = {entries: {}, errors: []}
+    if not dest_missing
+        problem = scan.root_problem(dest, "dest")
+        if problem != ""
+            eprint("bridge: " + problem)
+            os.exit(3)
+        d = scan.scan(dest)
     let errors = []
     for p in s.errors
         append(errors, "source: " + p)
