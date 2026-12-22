@@ -3,25 +3,105 @@ use std/os
 use scan
 use compare
 use report
+use plan
+use apply
 use std/lists
 use std/strings
+use std/files
 
 let VERSION = "0.1.0"
 
-let USAGE = "usage: bridge scan LEFT RIGHT\n       bridge --help\n       bridge --version"
+let USAGE = "usage: bridge scan LEFT RIGHT\n       bridge sync SOURCE DEST\n       bridge --help\n       bridge --version"
 
 fun usage()
-    print("bridge {VERSION}: show how two folders differ")
+    print("bridge {VERSION}: keep two folders the same")
     print("")
     print(USAGE)
     print("")
     print("commands:")
     print("  scan LEFT RIGHT   list the paths that differ between LEFT and RIGHT")
+    print("  sync SOURCE DEST  copy new and changed files from SOURCE to DEST")
 
 fun usage_error(message)
     eprint("bridge: {message}")
     eprint(USAGE)
     os.exit(2)
+
+# Read the two folders after a command name. Handles "--" and rejects
+# options and the wrong number of folders. Returns [first, second].
+fun two_folders(rest, command, names)
+    let no_options = false
+    if len(rest) > 0 and rest[0] == "--"
+        rest = slice(rest, 1, len(rest))
+        no_options = true
+    if len(rest) != 2
+        usage_error("{command} needs two folders, {names}")
+    for word in rest
+        if not no_options and strings.starts_with(word, "-") and word != "-"
+            usage_error("unknown option '{word}' for {command} (use -- before a folder name starting with '-')")
+    return [scan.clean_root(rest[0]), scan.clean_root(rest[1])]
+
+fun run_sync(rest)
+    let roots = two_folders(rest, "sync", "SOURCE and DEST")
+    let source = roots[0]
+    let dest = roots[1]
+    let problem = scan.root_problem(source, "source")
+    if problem != ""
+        eprint("bridge: " + problem)
+        os.exit(3)
+    if files.exists(dest) and not files.is_dir(dest)
+        eprint("bridge: dest path '{dest}' is not a folder")
+        os.exit(3)
+    let dest_missing = not files.exists(dest)
+    let s = scan.scan(source)
+    let d = {entries: {}, errors: []}
+    if not dest_missing
+        problem = scan.root_problem(dest, "dest")
+        if problem != ""
+            eprint("bridge: " + problem)
+            os.exit(3)
+        d = scan.scan(dest)
+    let errors = []
+    for p in s.errors
+        append(errors, "source: " + p)
+    for p in d.errors
+        append(errors, "dest: " + p)
+    let rows = compare.compare(source, dest, s, d, errors)
+    if len(errors) > 0
+        for p in lists.sort(errors)
+            eprint("bridge: cannot read {p}")
+        eprint("bridge: sync stopped because some paths could not be read")
+        os.exit(3)
+    let actions = plan.plan(rows, s, d)
+    let bad = plan.conflicts(actions)
+    if len(bad) > 0
+        for a in bad
+            eprint("bridge: conflict at {a.path}: a file on one side and a folder on the other")
+        eprint("bridge: sync stopped and copied nothing")
+        os.exit(1)
+    let unreadable = []
+    apply.readable(source, actions, unreadable)
+    if len(unreadable) > 0
+        for p in unreadable
+            eprint("bridge: cannot read source: {p}")
+        eprint("bridge: sync stopped because some paths could not be read")
+        os.exit(3)
+    if dest_missing
+        try
+            files.make_dir(dest)
+        catch e
+            eprint("bridge: cannot create dest folder '{dest}'")
+            os.exit(3)
+    let failures = []
+    apply.apply(source, dest, actions, failures)
+    for line in report.plan_lines(actions)
+        print(line)
+    print(report.plan_summary(actions))
+    if len(failures) > 0
+        for p in failures
+            eprint("bridge: cannot write dest: {p}")
+        eprint("bridge: sync did not finish")
+        os.exit(3)
 
 fun main()
     let args = os.args()
@@ -75,6 +155,9 @@ fun main()
         print(report.summary(counts))
         if counts["left-only"] + counts["right-only"] + counts["changed"] + counts["type-changed"] > 0
             os.exit(1)
+        return
+    if args[0] == "sync"
+        run_sync(slice(args, 1, len(args)))
         return
     usage_error("unknown command '{args[0]}'")
 

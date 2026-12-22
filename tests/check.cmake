@@ -1,4 +1,4 @@
-# Checks bridge scan: exact stdout, stderr and exit code.
+# Checks bridge scan and sync: exact stdout, stderr and exit code.
 file(REMOVE_RECURSE "${TMP}")
 file(MAKE_DIRECTORY "${TMP}")
 set(checks 0)
@@ -15,8 +15,8 @@ function(expect label code want_out want_err)
   set(checks ${checks} PARENT_SCOPE)
 endfunction()
 
-set(usage "usage: bridge scan LEFT RIGHT\n       bridge --help\n       bridge --version\n")
-set(help "bridge 0.1.0: show how two folders differ\n\n${usage}\ncommands:\n  scan LEFT RIGHT   list the paths that differ between LEFT and RIGHT\n")
+set(usage "usage: bridge scan LEFT RIGHT\n       bridge sync SOURCE DEST\n       bridge --help\n       bridge --version\n")
+set(help "bridge 0.1.0: keep two folders the same\n\n${usage}\ncommands:\n  scan LEFT RIGHT   list the paths that differ between LEFT and RIGHT\n  sync SOURCE DEST  copy new and changed files from SOURCE to DEST\n")
 
 expect(no_args 0 "${help}" "")
 expect(help 0 "${help}" "" --help)
@@ -129,6 +129,175 @@ if(NOT WIN32)
   file(CREATE_LINK nowhere "${TMP}/broken_b/broken" SYMBOLIC)
   expect(link_to_folder 1 "left-only     alias/\nleft-only     alias/f.txt\n2 differences: 2 only in left, 0 only in right, 0 changed, 0 type changed\n" "" scan link_a link_b)
   expect(broken_link 3 "" "bridge: cannot read right: broken\nbridge: scan stopped because some paths could not be read\n" scan link_a broken_b)
+endif()
+
+# ---------------------------------------------------------------- sync
+
+# Check that a file under TMP has exactly the wanted text.
+function(expect_text label path want)
+  if(NOT EXISTS "${TMP}/${path}")
+    message(FATAL_ERROR "${label}: ${path} is missing")
+  endif()
+  file(READ "${TMP}/${path}" got)
+  if(NOT "${got}" STREQUAL "${want}")
+    message(FATAL_ERROR "${label}: ${path} is '${got}', wanted '${want}'")
+  endif()
+  math(EXPR checks "${checks}+1")
+  set(checks ${checks} PARENT_SCOPE)
+endfunction()
+
+function(expect_missing label path)
+  if(EXISTS "${TMP}/${path}")
+    message(FATAL_ERROR "${label}: ${path} should not exist")
+  endif()
+  math(EXPR checks "${checks}+1")
+  set(checks ${checks} PARENT_SCOPE)
+endfunction()
+
+function(expect_dir label path)
+  if(NOT IS_DIRECTORY "${TMP}/${path}")
+    message(FATAL_ERROR "${label}: ${path} is not a folder")
+  endif()
+  math(EXPR checks "${checks}+1")
+  set(checks ${checks} PARENT_SCOPE)
+endfunction()
+
+# Check that two files under TMP have the same bytes.
+function(expect_same_bytes label a b)
+  execute_process(COMMAND ${CMAKE_COMMAND} -E compare_files "${TMP}/${a}" "${TMP}/${b}" RESULT_VARIABLE same)
+  if(NOT same EQUAL 0)
+    message(FATAL_ERROR "${label}: ${a} and ${b} differ")
+  endif()
+  math(EXPR checks "${checks}+1")
+  set(checks ${checks} PARENT_SCOPE)
+endfunction()
+
+# Identical folders: nothing to do.
+expect(sync_identical 0 "nothing to copy\n" "" sync same_a same_b)
+expect(sync_both_empty 0 "nothing to copy\n" "" sync empty_a empty_b)
+expect(sync_same_folder_twice 0 "nothing to copy\n" "" sync same_a same_a)
+expect(sync_trailing_slash 0 "nothing to copy\n" "" sync same_a/ same_b/)
+
+# New files and changed files are copied, new nested folders are made,
+# empty folders are made, and a file only in dest stays.
+file(MAKE_DIRECTORY "${TMP}/ow_s/a/b" "${TMP}/ow_s/empty" "${TMP}/ow_d/a")
+put(ow_s/new.txt "new\n")
+put(ow_s/a/b/c.txt "deep\n")
+put(ow_s/a/ch.txt "source\n")
+put(ow_d/a/ch.txt "dest version\n")
+put(ow_d/keep.txt "keep\n")
+put(ow_s/blank.txt "")
+configure_file("${SRC}/tests/data/bin_ff.dat" "${TMP}/ow_s/bin.dat" COPYONLY)
+expect(sync_one_way 0 "mkdir         a/b/\ncopy          a/b/c.txt\nupdate        a/ch.txt\ncopy          bin.dat\ncopy          blank.txt\nmkdir         empty/\ncopy          new.txt\nsynced: 4 copied, 1 updated, 2 folders created\n" "" sync ow_s ow_d)
+expect_text(sync_one_way ow_d/new.txt "new\n")
+expect_text(sync_one_way ow_d/a/b/c.txt "deep\n")
+expect_text(sync_one_way ow_d/a/ch.txt "source\n")
+expect_text(sync_one_way ow_d/keep.txt "keep\n")
+expect_text(sync_one_way ow_d/blank.txt "")
+expect_dir(sync_one_way ow_d/empty)
+expect_same_bytes(sync_one_way ow_s/bin.dat ow_d/bin.dat)
+expect_text(sync_one_way ow_s/a/ch.txt "source\n")
+
+# Running it again changes nothing.
+expect(sync_again 0 "nothing to copy\n" "" sync ow_s ow_d)
+expect(sync_left_dest_only 1 "right-only    keep.txt\n1 difference: 0 only in left, 1 only in right, 0 changed, 0 type changed\n" "" scan ow_s ow_d)
+
+# A missing dest folder is created, with parents.
+file(MAKE_DIRECTORY "${TMP}/md_s/sub")
+put(md_s/sub/f.txt "f\n")
+expect(sync_missing_dest 0 "mkdir         sub/\ncopy          sub/f.txt\nsynced: 1 copied, 0 updated, 1 folder created\n" "" sync md_s backups/md_d)
+expect_text(sync_missing_dest backups/md_d/sub/f.txt "f\n")
+file(MAKE_DIRECTORY "${TMP}/md_empty")
+expect(sync_missing_dest_empty_source 0 "nothing to copy\n" "" sync md_empty md_new)
+expect_dir(sync_missing_dest_empty_source md_new)
+
+# Only updates.
+file(MAKE_DIRECTORY "${TMP}/up_s" "${TMP}/up_d")
+put(up_s/one.txt "1")
+put(up_d/one.txt "2")
+expect(sync_update_only 0 "update        one.txt\nsynced: 0 copied, 1 updated, 0 folders created\n" "" sync up_s up_d)
+expect_text(sync_update_only up_d/one.txt "1")
+
+# Binary files: a changed binary file with NUL bytes is replaced whole,
+# including when the new one is shorter.
+file(MAKE_DIRECTORY "${TMP}/bin_s" "${TMP}/bin_d")
+configure_file("${SRC}/tests/data/bin_fe.dat" "${TMP}/bin_s/b.dat" COPYONLY)
+configure_file("${SRC}/tests/data/bin_ff.dat" "${TMP}/bin_d/b.dat" COPYONLY)
+put(bin_d/long.dat "0123456789")
+configure_file("${SRC}/tests/data/bin_ff.dat" "${TMP}/bin_s/long.dat" COPYONLY)
+expect(sync_binary 0 "update        b.dat\nupdate        long.dat\nsynced: 0 copied, 2 updated, 0 folders created\n" "" sync bin_s bin_d)
+expect_same_bytes(sync_binary bin_s/b.dat bin_d/b.dat)
+expect_same_bytes(sync_binary bin_s/long.dat bin_d/long.dat)
+
+# Type conflicts stop the sync before anything is copied.
+file(MAKE_DIRECTORY "${TMP}/tc_s/x" "${TMP}/tc_d")
+put(tc_s/x/in.txt "in\n")
+put(tc_s/other.txt "other\n")
+put(tc_d/x "file\n")
+expect(sync_folder_over_file 1 "" "bridge: conflict at x: a file on one side and a folder on the other\nbridge: sync stopped and copied nothing\n" sync tc_s tc_d)
+expect_text(sync_folder_over_file tc_d/x "file\n")
+expect_missing(sync_folder_over_file tc_d/other.txt)
+
+file(MAKE_DIRECTORY "${TMP}/tf_d/x/y" "${TMP}/tf_s")
+put(tf_s/x "file\n")
+put(tf_d/x/y/z.txt "z\n")
+expect(sync_file_over_folder 1 "" "bridge: conflict at x: a file on one side and a folder on the other\nbridge: sync stopped and copied nothing\n" sync tf_s tf_d)
+expect_text(sync_file_over_folder tf_d/x/y/z.txt "z\n")
+
+file(MAKE_DIRECTORY "${TMP}/tm_s/p/q" "${TMP}/tm_d/p" "${TMP}/tm_s/r")
+put(tm_s/a.txt "a")
+put(tm_d/p/q "q")
+put(tm_d/r "r")
+expect(sync_two_conflicts 1 "" "bridge: conflict at p/q: a file on one side and a folder on the other\nbridge: conflict at r: a file on one side and a folder on the other\nbridge: sync stopped and copied nothing\n" sync tm_s tm_d)
+expect_missing(sync_two_conflicts tm_d/a.txt)
+
+# Bad roots.
+put(sync_file.txt "x")
+expect(sync_missing_source 3 "" "bridge: source folder 'missing' does not exist\n" sync missing ow_d)
+expect(sync_source_is_file 3 "" "bridge: source path 'sync_file.txt' is not a folder\n" sync sync_file.txt ow_d)
+expect(sync_dest_is_file 3 "" "bridge: dest path 'sync_file.txt' is not a folder\n" sync ow_s sync_file.txt)
+expect_missing(sync_missing_source no_such_dest)
+
+# Usage errors.
+expect(sync_no_folders 2 "" "bridge: sync needs two folders, SOURCE and DEST\n${usage}" sync)
+expect(sync_one_folder 2 "" "bridge: sync needs two folders, SOURCE and DEST\n${usage}" sync ow_s)
+expect(sync_three_folders 2 "" "bridge: sync needs two folders, SOURCE and DEST\n${usage}" sync ow_s ow_d ow_d)
+expect(sync_unknown_option 2 "" "bridge: unknown option '--dry' for sync (use -- before a folder name starting with '-')\n${usage}" sync --dry ow_d)
+
+# "--" lets a folder name start with a dash.
+file(MAKE_DIRECTORY "${TMP}/-ds" "${TMP}/-dd")
+put(-ds/f.txt "f\n")
+expect(sync_dash_folder 0 "copy          f.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync -- -ds -dd)
+expect_text(sync_dash_folder -dd/f.txt "f\n")
+expect(sync_dash_folder_without_dashes 2 "" "bridge: unknown option '-ds' for sync (use -- before a folder name starting with '-')\n${usage}" sync -ds -dd)
+
+# Folder names with spaces.
+file(MAKE_DIRECTORY "${TMP}/sp s" "${TMP}/sp d")
+put("sp s/my file.txt" "1\n")
+expect(sync_spaced_names 0 "copy          my file.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync "sp s" "sp d")
+expect_text(sync_spaced_names "sp d/my file.txt" "1\n")
+
+# Broken links and folders that cannot be written, where they can be made.
+if(NOT WIN32)
+  file(MAKE_DIRECTORY "${TMP}/bl_s" "${TMP}/bl_d")
+  file(CREATE_LINK nowhere "${TMP}/bl_s/broken" SYMBOLIC)
+  expect(sync_broken_link 3 "" "bridge: cannot read source: broken\nbridge: sync stopped because some paths could not be read\n" sync bl_s bl_d)
+
+  execute_process(COMMAND id -u OUTPUT_VARIABLE uid OUTPUT_STRIP_TRAILING_WHITESPACE)
+  if(NOT uid STREQUAL "0")
+    file(MAKE_DIRECTORY "${TMP}/ro_s" "${TMP}/ro_d")
+    put(ro_s/a.txt "a\n")
+    put(ro_s/b.txt "b\n")
+    file(CHMOD "${TMP}/ro_d" PERMISSIONS OWNER_READ OWNER_EXECUTE)
+    expect(sync_unwritable_dest 3 "copy          a.txt\ncopy          b.txt\nsynced: 2 copied, 0 updated, 0 folders created\n" "bridge: cannot write dest: a.txt\nbridge: cannot write dest: b.txt\nbridge: sync did not finish\n" sync ro_s ro_d)
+    file(CHMOD "${TMP}/ro_d" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+    expect_missing(sync_unwritable_dest ro_d/a.txt)
+
+    file(MAKE_DIRECTORY "${TMP}/ur_s")
+    put(ur_s/secret.txt "s\n")
+    file(CHMOD "${TMP}/ur_s/secret.txt" PERMISSIONS OWNER_WRITE)
+    expect(sync_unreadable_source 3 "" "bridge: cannot read source: secret.txt\nbridge: sync stopped because some paths could not be read\n" sync ur_s bl_d)
+  endif()
 endif()
 
 message(STATUS "bridge checks passed: ${checks}")

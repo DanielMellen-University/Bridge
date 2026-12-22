@@ -1,0 +1,39 @@
+# Carrying out a plan: making folders and copying files.
+use std/files
+use scan
+
+# Copy one file whole. Reading and writing keep every byte, so binary
+# files, NUL bytes and line endings are copied as they are.
+fun copy_file(from, to)
+    files.write(to, files.read(from))
+
+# Apply every action except conflicts, in plan order. Folders come before
+# the files inside them because the plan is in path order. Each action
+# that fails adds its shown path to failures and the rest still run.
+# Returns the number of actions that worked.
+fun apply(source_root, dest_root, actions, failures)
+    let done = 0
+    for a in actions
+        let target = scan.join(dest_root, a.path)
+        try
+            if a.kind == "mkdir"
+                files.make_dir(target)
+            else if a.kind == "copy" or a.kind == "update"
+                files.ensure_parent(target)
+                copy_file(scan.join(source_root, a.path), target)
+            else
+                next
+            done = done + 1
+        catch e
+            append(failures, a.shown)
+    return done
+
+# Check that every file the plan copies can be read, before anything is
+# written. Unreadable paths are added to unreadable.
+fun readable(source_root, actions, unreadable)
+    for a in actions
+        if a.kind == "copy" or a.kind == "update"
+            try
+                files.read(scan.join(source_root, a.path))
+            catch e
+                append(unreadable, a.path)
