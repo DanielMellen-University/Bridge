@@ -1,5 +1,6 @@
 # bridge: keep two folders the same.
 use std/os
+use scan
 
 let VERSION = "0.1.0"
 
@@ -29,7 +30,15 @@ fun main()
     if args[0] == "scan"
         if len(args) != 3
             usage_error("scan needs two folders, LEFT and RIGHT")
-        print("scan {args[1]} {args[2]}")
+        let left = scan.clean_root(args[1])
+        let right = scan.clean_root(args[2])
+        let problem = scan.root_problem(left, "left")
+        if problem == ""
+            problem = scan.root_problem(right, "right")
+        if problem != ""
+            eprint("bridge: " + problem)
+            os.exit(2)
+        print("scan {left} {right}")
         return
     usage_error("unknown command '{args[0]}'")
 

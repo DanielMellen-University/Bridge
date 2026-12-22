@@ -1,0 +1,31 @@
+# Walking a folder tree into a flat map of relative paths.
+use std/files
+use std/strings
+
+# Strip trailing slashes, keeping a root such as "/" or "C:/".
+fun clean_root(root)
+    let r = strings.replace(root, "\\", "/")
+    while len(r) > 1 and strings.ends_with(r, "/")
+        if len(r) == 3 and r[1] == ":"
+            break
+        r = slice(r, 0, len(r) - 1)
+    return r
+
+fun join(root, rel)
+    if rel == ""
+        return root
+    if root == "" or strings.ends_with(root, "/")
+        return root + rel
+    return root + "/" + rel
+
+# Check that root can be scanned. Returns "" when it can, else a message.
+fun root_problem(root, side)
+    if not files.exists(root)
+        return side + " folder '{root}' does not exist"
+    if not files.is_dir(root)
+        return side + " path '{root}' is not a folder"
+    try
+        files.list(root)
+    catch e
+        return "cannot list " + side + " folder '{root}'"
+    return ""
