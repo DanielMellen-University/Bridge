@@ -131,7 +131,6 @@ if(NOT WIN32)
   expect(broken_link 3 "" "bridge: cannot read right: broken\nbridge: scan stopped because some paths could not be read\n" scan link_a broken_b)
 endif()
 
-
 # ---------------------------------------------------------------- sync
 
 # Check that a file under TMP has exactly the wanted text.
@@ -278,11 +277,27 @@ put("sp s/my file.txt" "1\n")
 expect(sync_spaced_names 0 "copy          my file.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync "sp s" "sp d")
 expect_text(sync_spaced_names "sp d/my file.txt" "1\n")
 
-# Broken links, where they can be made.
+# Broken links and folders that cannot be written, where they can be made.
 if(NOT WIN32)
   file(MAKE_DIRECTORY "${TMP}/bl_s" "${TMP}/bl_d")
   file(CREATE_LINK nowhere "${TMP}/bl_s/broken" SYMBOLIC)
   expect(sync_broken_link 3 "" "bridge: cannot read source: broken\nbridge: sync stopped because some paths could not be read\n" sync bl_s bl_d)
+
+  execute_process(COMMAND id -u OUTPUT_VARIABLE uid OUTPUT_STRIP_TRAILING_WHITESPACE)
+  if(NOT uid STREQUAL "0")
+    file(MAKE_DIRECTORY "${TMP}/ro_s" "${TMP}/ro_d")
+    put(ro_s/a.txt "a\n")
+    put(ro_s/b.txt "b\n")
+    file(CHMOD "${TMP}/ro_d" PERMISSIONS OWNER_READ OWNER_EXECUTE)
+    expect(sync_unwritable_dest 3 "copy          a.txt\ncopy          b.txt\nsynced: 2 copied, 0 updated, 0 folders created\n" "bridge: cannot write dest: a.txt\nbridge: cannot write dest: b.txt\nbridge: sync did not finish\n" sync ro_s ro_d)
+    file(CHMOD "${TMP}/ro_d" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+    expect_missing(sync_unwritable_dest ro_d/a.txt)
+
+    file(MAKE_DIRECTORY "${TMP}/ur_s")
+    put(ur_s/secret.txt "s\n")
+    file(CHMOD "${TMP}/ur_s/secret.txt" PERMISSIONS OWNER_WRITE)
+    expect(sync_unreadable_source 3 "" "bridge: cannot read source: secret.txt\nbridge: sync stopped because some paths could not be read\n" sync ur_s bl_d)
+  endif()
 endif()
 
 message(STATUS "bridge checks passed: ${checks}")
