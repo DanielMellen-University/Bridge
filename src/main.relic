@@ -11,15 +11,16 @@ use std/files
 
 let VERSION = "0.1.0"
 
-let USAGE = "usage: bridge scan LEFT RIGHT\n       bridge --help\n       bridge --version"
+let USAGE = "usage: bridge scan LEFT RIGHT\n       bridge sync SOURCE DEST\n       bridge --help\n       bridge --version"
 
 fun usage()
-    print("bridge {VERSION}: show how two folders differ")
+    print("bridge {VERSION}: keep two folders the same")
     print("")
     print(USAGE)
     print("")
     print("commands:")
     print("  scan LEFT RIGHT   list the paths that differ between LEFT and RIGHT")
+    print("  sync SOURCE DEST  copy new and changed files from SOURCE to DEST")
 
 fun usage_error(message)
     eprint("bridge: {message}")
