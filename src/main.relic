@@ -46,8 +46,10 @@ fun main()
         let rows = compare.compare(left, right, l, r, errors)
         for line in report.lines(rows, l, r)
             print(line)
-        print(report.summary(report.counts(rows)))
-        print("errors {len(errors)}")
+        let counts = report.counts(rows)
+        print(report.summary(counts))
+        if counts["left-only"] + counts["right-only"] + counts["changed"] + counts["type-changed"] > 0
+            os.exit(1)
         return
     usage_error("unknown command '{args[0]}'")
 
