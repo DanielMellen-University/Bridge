@@ -1,0 +1,43 @@
+# Turning a comparison of source and destination into a list of actions.
+use scan
+
+# Action kinds:
+#   "mkdir"     a folder that is only in the source
+#   "copy"      a file that is only in the source
+#   "update"    a file on both sides with different bytes
+#   "conflict"  a file on one side and a folder on the other
+#
+# Paths that are only in the destination give no action: one-way sync
+# leaves them alone.
+
+fun shown(path, kind)
+    if kind == "dir"
+        return path + "/"
+    return path
+
+# Build the plan from compare rows (source is the left side, destination
+# the right). Returns a list of {kind, path, shown} in path order, so a
+# folder comes before anything inside it.
+fun plan(rows, source, dest)
+    let actions = []
+    for row in rows
+        let p = row.path
+        if row.status == "left-only"
+            let k = source.entries[p].kind
+            if k == "dir"
+                append(actions, {kind: "mkdir", path: p, shown: shown(p, k)})
+            else
+                append(actions, {kind: "copy", path: p, shown: shown(p, k)})
+        else if row.status == "changed"
+            append(actions, {kind: "update", path: p, shown: p})
+        else if row.status == "type-changed"
+            append(actions, {kind: "conflict", path: p, shown: p})
+    return actions
+
+# The conflicts in a plan, in plan order.
+fun conflicts(actions)
+    let out = []
+    for a in actions
+        if a.kind == "conflict"
+            append(out, a)
+    return out
