@@ -1,0 +1,28 @@
+# bridge: keep two folders the same.
+use std/os
+
+let VERSION = "0.1.0"
+
+let USAGE = "usage: bridge scan LEFT RIGHT\n       bridge --help\n       bridge --version"
+
+fun usage()
+    print("bridge {VERSION}: show how two folders differ")
+    print("")
+    print(USAGE)
+    print("")
+    print("commands:")
+    print("  scan LEFT RIGHT   list the paths that differ between LEFT and RIGHT")
+
+fun main()
+    let args = os.args()
+    if len(args) == 0 or args[0] == "--help" or args[0] == "-h" or args[0] == "help"
+        usage()
+        return
+    if args[0] == "--version" or args[0] == "version"
+        print("bridge {VERSION}")
+        return
+    eprint("bridge: unknown command '{args[0]}'")
+    eprint(USAGE)
+    os.exit(2)
+
+main()

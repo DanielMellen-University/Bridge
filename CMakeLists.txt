@@ -16,3 +16,5 @@ else()
 endif()
 
 enable_testing()
+
+relic_add_program(bridge src/main.relic)
