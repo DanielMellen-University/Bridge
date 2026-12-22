@@ -204,4 +204,21 @@ expect_text(sync_one_way ow_s/a/ch.txt "source\n")
 expect(sync_again 0 "nothing to copy\n" "" sync ow_s ow_d)
 expect(sync_left_dest_only 1 "right-only    keep.txt\n1 difference: 0 only in left, 1 only in right, 0 changed, 0 type changed\n" "" scan ow_s ow_d)
 
+
+# A missing dest folder is created, with parents.
+file(MAKE_DIRECTORY "${TMP}/md_s/sub")
+put(md_s/sub/f.txt "f\n")
+expect(sync_missing_dest 0 "mkdir         sub/\ncopy          sub/f.txt\nsynced: 1 copied, 0 updated, 1 folder created\n" "" sync md_s backups/md_d)
+expect_text(sync_missing_dest backups/md_d/sub/f.txt "f\n")
+file(MAKE_DIRECTORY "${TMP}/md_empty")
+expect(sync_missing_dest_empty_source 0 "nothing to copy\n" "" sync md_empty md_new)
+expect_dir(sync_missing_dest_empty_source md_new)
+
+# Only updates.
+file(MAKE_DIRECTORY "${TMP}/up_s" "${TMP}/up_d")
+put(up_s/one.txt "1")
+put(up_d/one.txt "2")
+expect(sync_update_only 0 "update        one.txt\nsynced: 0 copied, 1 updated, 0 folders created\n" "" sync up_s up_d)
+expect_text(sync_update_only up_d/one.txt "1")
+
 message(STATUS "bridge checks passed: ${checks}")
