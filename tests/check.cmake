@@ -179,4 +179,29 @@ expect(sync_both_empty 0 "nothing to copy\n" "" sync empty_a empty_b)
 expect(sync_same_folder_twice 0 "nothing to copy\n" "" sync same_a same_a)
 expect(sync_trailing_slash 0 "nothing to copy\n" "" sync same_a/ same_b/)
 
+
+# New files and changed files are copied, new nested folders are made,
+# empty folders are made, and a file only in dest stays.
+file(MAKE_DIRECTORY "${TMP}/ow_s/a/b" "${TMP}/ow_s/empty" "${TMP}/ow_d/a")
+put(ow_s/new.txt "new\n")
+put(ow_s/a/b/c.txt "deep\n")
+put(ow_s/a/ch.txt "source\n")
+put(ow_d/a/ch.txt "dest version\n")
+put(ow_d/keep.txt "keep\n")
+put(ow_s/blank.txt "")
+configure_file("${SRC}/tests/data/bin_ff.dat" "${TMP}/ow_s/bin.dat" COPYONLY)
+expect(sync_one_way 0 "mkdir         a/b/\ncopy          a/b/c.txt\nupdate        a/ch.txt\ncopy          bin.dat\ncopy          blank.txt\nmkdir         empty/\ncopy          new.txt\nsynced: 4 copied, 1 updated, 2 folders created\n" "" sync ow_s ow_d)
+expect_text(sync_one_way ow_d/new.txt "new\n")
+expect_text(sync_one_way ow_d/a/b/c.txt "deep\n")
+expect_text(sync_one_way ow_d/a/ch.txt "source\n")
+expect_text(sync_one_way ow_d/keep.txt "keep\n")
+expect_text(sync_one_way ow_d/blank.txt "")
+expect_dir(sync_one_way ow_d/empty)
+expect_same_bytes(sync_one_way ow_s/bin.dat ow_d/bin.dat)
+expect_text(sync_one_way ow_s/a/ch.txt "source\n")
+
+# Running it again changes nothing.
+expect(sync_again 0 "nothing to copy\n" "" sync ow_s ow_d)
+expect(sync_left_dest_only 1 "right-only    keep.txt\n1 difference: 0 only in left, 1 only in right, 0 changed, 0 type changed\n" "" scan ow_s ow_d)
+
 message(STATUS "bridge checks passed: ${checks}")
