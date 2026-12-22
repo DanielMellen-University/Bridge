@@ -4,6 +4,7 @@ use scan
 use compare
 use report
 use std/lists
+use std/strings
 
 let VERSION = "0.1.0"
 
@@ -24,6 +25,12 @@ fun usage_error(message)
 
 fun main()
     let args = os.args()
+    # "--" ends the options, so a folder named like an option can follow it.
+    if len(args) > 0 and args[0] == "--"
+        args = slice(args, 1, len(args))
+        if len(args) == 0
+            usage()
+            return
     if len(args) == 0 or args[0] == "--help" or args[0] == "-h" or args[0] == "help"
         usage()
         return
@@ -31,10 +38,18 @@ fun main()
         print("bridge {VERSION}")
         return
     if args[0] == "scan"
-        if len(args) != 3
+        let rest = slice(args, 1, len(args))
+        let no_options = false
+        if len(rest) > 0 and rest[0] == "--"
+            rest = slice(rest, 1, len(rest))
+            no_options = true
+        if len(rest) != 2
             usage_error("scan needs two folders, LEFT and RIGHT")
-        let left = scan.clean_root(args[1])
-        let right = scan.clean_root(args[2])
+        for word in rest
+            if not no_options and strings.starts_with(word, "-") and word != "-"
+                usage_error("unknown option '{word}' for scan (use -- before a folder name starting with '-')")
+        let left = scan.clean_root(rest[0])
+        let right = scan.clean_root(rest[1])
         let problem = scan.root_problem(left, "left")
         if problem == ""
             problem = scan.root_problem(right, "right")
