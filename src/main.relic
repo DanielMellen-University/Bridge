@@ -1,6 +1,7 @@
 # bridge: keep two folders the same.
 use std/os
 use scan
+use compare
 
 let VERSION = "0.1.0"
 
@@ -40,8 +41,10 @@ fun main()
             os.exit(2)
         let l = scan.scan(left)
         let r = scan.scan(right)
-        print("left entries {len(l.entries)}, errors {len(l.errors)}")
-        print("right entries {len(r.entries)}, errors {len(r.errors)}")
+        let errors = []
+        for row in compare.compare(left, right, l, r, errors)
+            print("{row.status} {row.path}")
+        print("errors {len(errors)}")
         return
     usage_error("unknown command '{args[0]}'")
 
