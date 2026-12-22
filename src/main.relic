@@ -72,6 +72,12 @@ fun run_sync(rest)
         eprint("bridge: sync stopped because some paths could not be read")
         os.exit(3)
     let actions = plan.plan(rows, s, d)
+    let bad = plan.conflicts(actions)
+    if len(bad) > 0
+        for a in bad
+            eprint("bridge: conflict at {a.path}: a file on one side and a folder on the other")
+        eprint("bridge: sync stopped and copied nothing")
+        os.exit(1)
     if dest_missing
         try
             files.make_dir(dest)
