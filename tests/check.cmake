@@ -256,4 +256,18 @@ put(tm_d/r "r")
 expect(sync_two_conflicts 1 "" "bridge: conflict at p/q: a file on one side and a folder on the other\nbridge: conflict at r: a file on one side and a folder on the other\nbridge: sync stopped and copied nothing\n" sync tm_s tm_d)
 expect_missing(sync_two_conflicts tm_d/a.txt)
 
+
+# Bad roots.
+put(sync_file.txt "x")
+expect(sync_missing_source 3 "" "bridge: source folder 'missing' does not exist\n" sync missing ow_d)
+expect(sync_source_is_file 3 "" "bridge: source path 'sync_file.txt' is not a folder\n" sync sync_file.txt ow_d)
+expect(sync_dest_is_file 3 "" "bridge: dest path 'sync_file.txt' is not a folder\n" sync ow_s sync_file.txt)
+expect_missing(sync_missing_source no_such_dest)
+
+# Usage errors.
+expect(sync_no_folders 2 "" "bridge: sync needs two folders, SOURCE and DEST\n${usage}" sync)
+expect(sync_one_folder 2 "" "bridge: sync needs two folders, SOURCE and DEST\n${usage}" sync ow_s)
+expect(sync_three_folders 2 "" "bridge: sync needs two folders, SOURCE and DEST\n${usage}" sync ow_s ow_d ow_d)
+expect(sync_unknown_option 2 "" "bridge: unknown option '--dry' for sync (use -- before a folder name starting with '-')\n${usage}" sync --dry ow_d)
+
 message(STATUS "bridge checks passed: ${checks}")
