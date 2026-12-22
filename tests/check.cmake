@@ -1,4 +1,4 @@
-# Checks bridge scan: exact stdout, stderr and exit code.
+# Checks bridge scan and sync: exact stdout, stderr and exit code.
 file(REMOVE_RECURSE "${TMP}")
 file(MAKE_DIRECTORY "${TMP}")
 set(checks 0)
@@ -130,5 +130,47 @@ if(NOT WIN32)
   expect(link_to_folder 1 "left-only     alias/\nleft-only     alias/f.txt\n2 differences: 2 only in left, 0 only in right, 0 changed, 0 type changed\n" "" scan link_a link_b)
   expect(broken_link 3 "" "bridge: cannot read right: broken\nbridge: scan stopped because some paths could not be read\n" scan link_a broken_b)
 endif()
+
+# ---------------------------------------------------------------- sync
+
+# Check that a file under TMP has exactly the wanted text.
+function(expect_text label path want)
+  if(NOT EXISTS "${TMP}/${path}")
+    message(FATAL_ERROR "${label}: ${path} is missing")
+  endif()
+  file(READ "${TMP}/${path}" got)
+  if(NOT "${got}" STREQUAL "${want}")
+    message(FATAL_ERROR "${label}: ${path} is '${got}', wanted '${want}'")
+  endif()
+  math(EXPR checks "${checks}+1")
+  set(checks ${checks} PARENT_SCOPE)
+endfunction()
+
+function(expect_missing label path)
+  if(EXISTS "${TMP}/${path}")
+    message(FATAL_ERROR "${label}: ${path} should not exist")
+  endif()
+  math(EXPR checks "${checks}+1")
+  set(checks ${checks} PARENT_SCOPE)
+endfunction()
+
+function(expect_dir label path)
+  if(NOT IS_DIRECTORY "${TMP}/${path}")
+    message(FATAL_ERROR "${label}: ${path} is not a folder")
+  endif()
+  math(EXPR checks "${checks}+1")
+  set(checks ${checks} PARENT_SCOPE)
+endfunction()
+
+# Check that two files under TMP have the same bytes.
+function(expect_same_bytes label a b)
+  execute_process(COMMAND ${CMAKE_COMMAND} -E compare_files "${TMP}/${a}" "${TMP}/${b}" RESULT_VARIABLE same)
+  if(NOT same EQUAL 0)
+    message(FATAL_ERROR "${label}: ${a} and ${b} differ")
+  endif()
+  math(EXPR checks "${checks}+1")
+  set(checks ${checks} PARENT_SCOPE)
+endfunction()
+
 
 message(STATUS "bridge checks passed: ${checks}")
