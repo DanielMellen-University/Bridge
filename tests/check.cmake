@@ -87,4 +87,21 @@ put("spaced a/my file.txt" "1")
 put("spaced b/my file.txt" "2")
 expect(spaced_names 1 "changed       my file.txt\n1 difference: 0 only in left, 0 only in right, 1 changed, 0 type changed\n" "" scan "spaced a" "spaced b")
 
+# Bytes are compared as they are: CRLF and LF differ, and so do files that
+# hold NUL or bytes that are not UTF-8.
+file(MAKE_DIRECTORY "${TMP}/bytes_a" "${TMP}/bytes_b")
+file(WRITE "${TMP}/bytes_a/crlf.txt" "a\r\nb\n")
+file(WRITE "${TMP}/bytes_b/crlf.txt" "a\nb\n")
+# CMake strings cannot hold a NUL byte, so copy checked-in binary files.
+configure_file("${SRC}/tests/data/bin_ff.dat" "${TMP}/bytes_a/bin.dat" COPYONLY)
+configure_file("${SRC}/tests/data/bin_fe.dat" "${TMP}/bytes_b/bin.dat" COPYONLY)
+configure_file("${SRC}/tests/data/bin_ff.dat" "${TMP}/bytes_a/bin_same.dat" COPYONLY)
+configure_file("${SRC}/tests/data/bin_ff.dat" "${TMP}/bytes_b/bin_same.dat" COPYONLY)
+expect(raw_bytes 1 "changed       bin.dat\nchanged       crlf.txt\n2 differences: 0 only in left, 0 only in right, 2 changed, 0 type changed\n" "" scan bytes_a bytes_b)
+
+# An empty file and a missing file are different.
+file(MAKE_DIRECTORY "${TMP}/blank_a" "${TMP}/blank_b")
+put(blank_a/empty.txt "")
+expect(empty_vs_missing 1 "left-only     empty.txt\n1 difference: 1 only in left, 0 only in right, 0 changed, 0 type changed\n" "" scan blank_a blank_b)
+
 message(STATUS "bridge checks passed: ${checks}")

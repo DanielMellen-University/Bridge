@@ -21,5 +21,5 @@ relic_add_program(bridge src/main.relic)
 
 add_test(NAME bridge_cli
   COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge>
-    -DTMP=${CMAKE_CURRENT_BINARY_DIR}/checks
+    -DTMP=${CMAKE_CURRENT_BINARY_DIR}/checks -DSRC=${CMAKE_CURRENT_SOURCE_DIR}
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check.cmake)
