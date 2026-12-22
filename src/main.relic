@@ -72,8 +72,12 @@ fun run_sync(rest)
         eprint("bridge: sync stopped because some paths could not be read")
         os.exit(3)
     let actions = plan.plan(rows, s, d)
-    if files.exists(dest) == false
-        files.make_dir(dest)
+    if dest_missing
+        try
+            files.make_dir(dest)
+        catch e
+            eprint("bridge: cannot create dest folder '{dest}'")
+            os.exit(3)
     let failures = []
     apply.apply(source, dest, actions, failures)
     for line in report.plan_lines(actions)
