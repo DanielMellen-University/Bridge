@@ -3,6 +3,7 @@ use std/os
 use scan
 use compare
 use report
+use std/lists
 
 let VERSION = "0.1.0"
 
@@ -39,11 +40,20 @@ fun main()
             problem = scan.root_problem(right, "right")
         if problem != ""
             eprint("bridge: " + problem)
-            os.exit(2)
+            os.exit(3)
         let l = scan.scan(left)
         let r = scan.scan(right)
         let errors = []
+        for p in l.errors
+            append(errors, "left: " + p)
+        for p in r.errors
+            append(errors, "right: " + p)
         let rows = compare.compare(left, right, l, r, errors)
+        if len(errors) > 0
+            for p in lists.sort(errors)
+                eprint("bridge: cannot read {p}")
+            eprint("bridge: scan stopped because some paths could not be read")
+            os.exit(3)
         for line in report.lines(rows, l, r)
             print(line)
         let counts = report.counts(rows)

@@ -48,7 +48,7 @@ fun compare(left_root, right_root, l, r, errors)
                     if not same_bytes(scan.join(left_root, p), scan.join(right_root, p), a.size, b.size)
                         status = "changed"
                 catch e
-                    append(errors, p)
+                    append(errors, "both: " + p)
                     next
         append(out, {path: p, status: status})
     return out
