@@ -1,0 +1,81 @@
+# bridge: keep two folders the same.
+use std/os
+use scan
+use compare
+use report
+use std/lists
+use std/strings
+
+let VERSION = "0.1.0"
+
+let USAGE = "usage: bridge scan LEFT RIGHT\n       bridge --help\n       bridge --version"
+
+fun usage()
+    print("bridge {VERSION}: show how two folders differ")
+    print("")
+    print(USAGE)
+    print("")
+    print("commands:")
+    print("  scan LEFT RIGHT   list the paths that differ between LEFT and RIGHT")
+
+fun usage_error(message)
+    eprint("bridge: {message}")
+    eprint(USAGE)
+    os.exit(2)
+
+fun main()
+    let args = os.args()
+    # "--" ends the options, so a folder named like an option can follow it.
+    if len(args) > 0 and args[0] == "--"
+        args = slice(args, 1, len(args))
+        if len(args) == 0
+            usage()
+            return
+    if len(args) == 0 or args[0] == "--help" or args[0] == "-h" or args[0] == "help"
+        usage()
+        return
+    if args[0] == "--version" or args[0] == "version"
+        print("bridge {VERSION}")
+        return
+    if args[0] == "scan"
+        let rest = slice(args, 1, len(args))
+        let no_options = false
+        if len(rest) > 0 and rest[0] == "--"
+            rest = slice(rest, 1, len(rest))
+            no_options = true
+        if len(rest) != 2
+            usage_error("scan needs two folders, LEFT and RIGHT")
+        for word in rest
+            if not no_options and strings.starts_with(word, "-") and word != "-"
+                usage_error("unknown option '{word}' for scan (use -- before a folder name starting with '-')")
+        let left = scan.clean_root(rest[0])
+        let right = scan.clean_root(rest[1])
+        let problem = scan.root_problem(left, "left")
+        if problem == ""
+            problem = scan.root_problem(right, "right")
+        if problem != ""
+            eprint("bridge: " + problem)
+            os.exit(3)
+        let l = scan.scan(left)
+        let r = scan.scan(right)
+        let errors = []
+        for p in l.errors
+            append(errors, "left: " + p)
+        for p in r.errors
+            append(errors, "right: " + p)
+        let rows = compare.compare(left, right, l, r, errors)
+        if len(errors) > 0
+            for p in lists.sort(errors)
+                eprint("bridge: cannot read {p}")
+            eprint("bridge: scan stopped because some paths could not be read")
+            os.exit(3)
+        for line in report.lines(rows, l, r)
+            print(line)
+        let counts = report.counts(rows)
+        print(report.summary(counts))
+        if counts["left-only"] + counts["right-only"] + counts["changed"] + counts["type-changed"] > 0
+            os.exit(1)
+        return
+    usage_error("unknown command '{args[0]}'")
+
+main()

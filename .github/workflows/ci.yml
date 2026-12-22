@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  RELIC_COMMIT: c0759ada29ecb3720e6f0d2469b5c3791b15d02a
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out Relic at the pinned commit
+        shell: bash
+        run: |
+          git init -q relic-src
+          git -C relic-src remote add origin https://github.com/DanielMellen-University/Relic.git
+          git -C relic-src fetch -q --depth 1 origin "$RELIC_COMMIT"
+          git -C relic-src checkout -q FETCH_HEAD
+          test "$(git -C relic-src rev-parse HEAD)" = "$RELIC_COMMIT"
+      - name: Configure
+        shell: bash
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DRELIC_SOURCE_DIR="$PWD/relic-src"
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure

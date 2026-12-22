@@ -1,0 +1,54 @@
+# Comparing two scanned trees by relative path.
+use std/files
+use std/lists
+use std/maps
+use scan
+
+# Status values:
+#   "same"         same kind, and same bytes for files
+#   "left-only"    present only in the left folder
+#   "right-only"   present only in the right folder
+#   "changed"      a file on both sides with different bytes
+#   "type-changed" a file on one side and a folder on the other
+
+fun all_paths(l, r)
+    let seen = {}
+    for p in l
+        seen[p] = true
+    for p in r
+        seen[p] = true
+    return lists.sort(maps.keys_sorted(seen))
+
+# Compare the file at left_path with the file at right_path. Sizes are
+# checked first so files of different length are not read.
+fun same_bytes(left_path, right_path, left_size, right_size)
+    if left_size != right_size
+        return false
+    return files.read(left_path) == files.read(right_path)
+
+# Compare two scans. Returns a list of {path, status} in path order.
+# errors collects relative paths whose files could not be read.
+fun compare(left_root, right_root, l, r, errors)
+    let out = []
+    for p in all_paths(l.entries, r.entries)
+        let in_l = maps.has_key(l.entries, p)
+        let in_r = maps.has_key(r.entries, p)
+        let status = "same"
+        if in_l and not in_r
+            status = "left-only"
+        else if in_r and not in_l
+            status = "right-only"
+        else
+            let a = l.entries[p]
+            let b = r.entries[p]
+            if a.kind != b.kind
+                status = "type-changed"
+            else if a.kind == "file"
+                try
+                    if not same_bytes(scan.join(left_root, p), scan.join(right_root, p), a.size, b.size)
+                        status = "changed"
+                catch e
+                    append(errors, "both: " + p)
+                    next
+        append(out, {path: p, status: status})
+    return out

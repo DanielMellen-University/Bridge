@@ -1,0 +1,134 @@
+# Checks bridge scan: exact stdout, stderr and exit code.
+file(REMOVE_RECURSE "${TMP}")
+file(MAKE_DIRECTORY "${TMP}")
+set(checks 0)
+
+function(expect label code want_out want_err)
+  execute_process(COMMAND ${CMAKE_COMMAND} -E env RELIC_LEAK_CHECK=1 "${EXE}" ${ARGN}
+    WORKING_DIRECTORY "${TMP}" OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE got)
+  string(REPLACE "\r\n" "\n" out "${out}")
+  string(REPLACE "\r\n" "\n" err "${err}")
+  if(NOT "${got}" STREQUAL "${code}" OR NOT "${out}" STREQUAL "${want_out}" OR NOT "${err}" STREQUAL "${want_err}")
+    message(FATAL_ERROR "${label}: wanted exit ${code}, got ${got}\nstdout wanted:\n${want_out}stdout got:\n${out}stderr wanted:\n${want_err}stderr got:\n${err}")
+  endif()
+  math(EXPR checks "${checks}+1")
+  set(checks ${checks} PARENT_SCOPE)
+endfunction()
+
+set(usage "usage: bridge scan LEFT RIGHT\n       bridge --help\n       bridge --version\n")
+set(help "bridge 0.1.0: show how two folders differ\n\n${usage}\ncommands:\n  scan LEFT RIGHT   list the paths that differ between LEFT and RIGHT\n")
+
+expect(no_args 0 "${help}" "")
+expect(help 0 "${help}" "" --help)
+expect(short_help 0 "${help}" "" -h)
+expect(version 0 "bridge 0.1.0\n" "" --version)
+expect(unknown_command 2 "" "bridge: unknown command 'frob'\n${usage}" frob)
+expect(scan_no_folders 2 "" "bridge: scan needs two folders, LEFT and RIGHT\n${usage}" scan)
+expect(scan_one_folder 2 "" "bridge: scan needs two folders, LEFT and RIGHT\n${usage}" scan a)
+expect(scan_three_folders 2 "" "bridge: scan needs two folders, LEFT and RIGHT\n${usage}" scan a b c)
+
+# Folder pairs are built here so the checks do not depend on checked-in trees.
+function(put path contents)
+  file(WRITE "${TMP}/${path}" "${contents}")
+endfunction()
+
+# Identical trees.
+file(MAKE_DIRECTORY "${TMP}/same_a/sub" "${TMP}/same_b/sub")
+put(same_a/one.txt "one\n")
+put(same_b/one.txt "one\n")
+put(same_a/sub/two.bin "two")
+put(same_b/sub/two.bin "two")
+expect(identical 0 "no differences\n" "" scan same_a same_b)
+expect(identical_trailing_slash 0 "no differences\n" "" scan same_a/ same_b/)
+expect(same_folder_twice 0 "no differences\n" "" scan same_a same_a)
+
+# Empty folders on both sides.
+file(MAKE_DIRECTORY "${TMP}/empty_a" "${TMP}/empty_b")
+expect(both_empty 0 "no differences\n" "" scan empty_a empty_b)
+
+# One difference of each kind.
+file(MAKE_DIRECTORY "${TMP}/diff_a/only_dir" "${TMP}/diff_a/kind" "${TMP}/diff_b/kind/inner" "${TMP}/diff_b/new_dir")
+put(diff_a/only_dir/x.txt "x")
+put(diff_a/left.txt "left")
+put(diff_b/right.txt "right")
+put(diff_a/changed.txt "before")
+put(diff_b/changed.txt "after!")
+put(diff_a/same_size.txt "abc")
+put(diff_b/same_size.txt "abd")
+put(diff_a/kind_file.txt "k")
+file(MAKE_DIRECTORY "${TMP}/diff_b/kind_file.txt")
+put(diff_b/kind/inner/y.txt "y")
+
+set(diff_out "changed       changed.txt\nright-only    kind/inner/\nright-only    kind/inner/y.txt\ntype-changed  kind_file.txt\nleft-only     left.txt\nright-only    new_dir/\nleft-only     only_dir/\nleft-only     only_dir/x.txt\nright-only    right.txt\nchanged       same_size.txt\n10 differences: 3 only in left, 4 only in right, 2 changed, 1 type changed\n")
+expect(differences 1 "${diff_out}" "" scan diff_a diff_b)
+
+# Swapping the sides swaps left-only and right-only.
+set(swapped_out "changed       changed.txt\nleft-only     kind/inner/\nleft-only     kind/inner/y.txt\ntype-changed  kind_file.txt\nright-only    left.txt\nleft-only     new_dir/\nright-only    only_dir/\nright-only    only_dir/x.txt\nleft-only     right.txt\nchanged       same_size.txt\n10 differences: 4 only in left, 3 only in right, 2 changed, 1 type changed\n")
+expect(differences_swapped 1 "${swapped_out}" "" scan diff_b diff_a)
+
+# Bad roots and bad options.
+put(not_a_folder.txt "x")
+expect(missing_left 3 "" "bridge: left folder 'missing' does not exist\n" scan missing same_b)
+expect(missing_right 3 "" "bridge: right folder 'missing' does not exist\n" scan same_a missing)
+expect(file_as_left 3 "" "bridge: left path 'not_a_folder.txt' is not a folder\n" scan not_a_folder.txt same_b)
+expect(file_as_right 3 "" "bridge: right path 'not_a_folder.txt' is not a folder\n" scan same_a not_a_folder.txt)
+expect(unknown_option 2 "" "bridge: unknown option '--deep' for scan (use -- before a folder name starting with '-')\n${usage}" scan --deep same_b)
+
+# "--" lets a folder name start with a dash.
+file(MAKE_DIRECTORY "${TMP}/-dash_a" "${TMP}/-dash_b")
+put(-dash_a/f.txt "f")
+put(-dash_b/f.txt "f")
+expect(dash_folder 0 "no differences\n" "" scan -- -dash_a -dash_b)
+expect(dash_folder_without_dashes 2 "" "bridge: unknown option '-dash_a' for scan (use -- before a folder name starting with '-')\n${usage}" scan -dash_a -dash_b)
+
+# Folder names with spaces.
+file(MAKE_DIRECTORY "${TMP}/spaced a" "${TMP}/spaced b")
+put("spaced a/my file.txt" "1")
+put("spaced b/my file.txt" "2")
+expect(spaced_names 1 "changed       my file.txt\n1 difference: 0 only in left, 0 only in right, 1 changed, 0 type changed\n" "" scan "spaced a" "spaced b")
+
+# Bytes are compared as they are: CRLF and LF differ, and so do files that
+# hold NUL or bytes that are not UTF-8.
+file(MAKE_DIRECTORY "${TMP}/bytes_a" "${TMP}/bytes_b")
+file(WRITE "${TMP}/bytes_a/crlf.txt" "a\r\nb\n")
+file(WRITE "${TMP}/bytes_b/crlf.txt" "a\nb\n")
+# CMake strings cannot hold a NUL byte, so copy checked-in binary files.
+configure_file("${SRC}/tests/data/bin_ff.dat" "${TMP}/bytes_a/bin.dat" COPYONLY)
+configure_file("${SRC}/tests/data/bin_fe.dat" "${TMP}/bytes_b/bin.dat" COPYONLY)
+configure_file("${SRC}/tests/data/bin_ff.dat" "${TMP}/bytes_a/bin_same.dat" COPYONLY)
+configure_file("${SRC}/tests/data/bin_ff.dat" "${TMP}/bytes_b/bin_same.dat" COPYONLY)
+expect(raw_bytes 1 "changed       bin.dat\nchanged       crlf.txt\n2 differences: 0 only in left, 0 only in right, 2 changed, 0 type changed\n" "" scan bytes_a bytes_b)
+
+# An empty file and a missing file are different.
+file(MAKE_DIRECTORY "${TMP}/blank_a" "${TMP}/blank_b")
+put(blank_a/empty.txt "")
+expect(empty_vs_missing 1 "left-only     empty.txt\n1 difference: 1 only in left, 0 only in right, 0 changed, 0 type changed\n" "" scan blank_a blank_b)
+
+# Output is sorted by bytes, so upper case comes before lower case, and a
+# folder sorts by its name next to files.
+file(MAKE_DIRECTORY "${TMP}/sort_a/Beta" "${TMP}/sort_b")
+put(sort_a/alpha.txt "a")
+put(sort_a/Beta/b.txt "b")
+put(sort_a/Zed.txt "z")
+put(sort_a/_under.txt "u")
+expect(sorted_output 1 "left-only     Beta/\nleft-only     Beta/b.txt\nleft-only     Zed.txt\nleft-only     _under.txt\nleft-only     alpha.txt\n5 differences: 5 only in left, 0 only in right, 0 changed, 0 type changed\n" "" scan sort_a sort_b)
+
+# Deep trees are walked to the bottom.
+file(MAKE_DIRECTORY "${TMP}/deep_a/a/b/c/d" "${TMP}/deep_b/a/b/c/d")
+put(deep_a/a/b/c/d/leaf.txt "1")
+put(deep_b/a/b/c/d/leaf.txt "2")
+expect(deep_tree 1 "changed       a/b/c/d/leaf.txt\n1 difference: 0 only in left, 0 only in right, 1 changed, 0 type changed\n" "" scan deep_a deep_b)
+
+# Links and unreadable files, on systems where they can be made.
+if(NOT WIN32)
+  file(MAKE_DIRECTORY "${TMP}/link_a/real" "${TMP}/link_b/real")
+  put(link_a/real/f.txt "same")
+  put(link_b/real/f.txt "same")
+  file(CREATE_LINK real "${TMP}/link_a/alias" SYMBOLIC)
+  file(MAKE_DIRECTORY "${TMP}/broken_b")
+  file(CREATE_LINK nowhere "${TMP}/broken_b/broken" SYMBOLIC)
+  expect(link_to_folder 1 "left-only     alias/\nleft-only     alias/f.txt\n2 differences: 2 only in left, 0 only in right, 0 changed, 0 type changed\n" "" scan link_a link_b)
+  expect(broken_link 3 "" "bridge: cannot read right: broken\nbridge: scan stopped because some paths could not be read\n" scan link_a broken_b)
+endif()
+
+message(STATUS "bridge checks passed: ${checks}")
