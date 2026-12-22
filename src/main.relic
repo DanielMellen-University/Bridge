@@ -56,7 +56,16 @@ fun run_sync(rest)
         d = scan.scan(dest)
     let s = scan.scan(source)
     let errors = []
+    for p in s.errors
+        append(errors, "source: " + p)
+    for p in d.errors
+        append(errors, "dest: " + p)
     let rows = compare.compare(source, dest, s, d, errors)
+    if len(errors) > 0
+        for p in lists.sort(errors)
+            eprint("bridge: cannot read {p}")
+        eprint("bridge: sync stopped because some paths could not be read")
+        os.exit(3)
     let actions = plan.plan(rows, s, d)
     if files.exists(dest) == false
         files.make_dir(dest)
