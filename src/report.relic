@@ -43,3 +43,10 @@ fun summary(c)
     if total == 1
         word = "difference"
     return "{total} {word}: {c["left-only"]} only in left, {c["right-only"]} only in right, {c["changed"]} changed, {c["type-changed"]} type changed"
+
+# Lines for a sync plan, one per action, in plan order.
+fun plan_lines(actions)
+    let out = []
+    for a in actions
+        append(out, pad(a.kind) + a.shown)
+    return out
