@@ -13,7 +13,8 @@ fun shown_path(row, l, r)
         e = l.entries[row.path]
     else if row.path in r.entries
         e = r.entries[row.path]
-    if e != none and e.kind == "dir"
+    # A type change is a file on one side, so it gets no slash.
+    if row.status != "type-changed" and e != none and e.kind == "dir"
         return row.path + "/"
     return row.path
 
