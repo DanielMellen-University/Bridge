@@ -104,4 +104,31 @@ file(MAKE_DIRECTORY "${TMP}/blank_a" "${TMP}/blank_b")
 put(blank_a/empty.txt "")
 expect(empty_vs_missing 1 "left-only     empty.txt\n1 difference: 1 only in left, 0 only in right, 0 changed, 0 type changed\n" "" scan blank_a blank_b)
 
+# Output is sorted by bytes, so upper case comes before lower case, and a
+# folder sorts by its name next to files.
+file(MAKE_DIRECTORY "${TMP}/sort_a/Beta" "${TMP}/sort_b")
+put(sort_a/alpha.txt "a")
+put(sort_a/Beta/b.txt "b")
+put(sort_a/Zed.txt "z")
+put(sort_a/_under.txt "u")
+expect(sorted_output 1 "left-only     Beta/\nleft-only     Beta/b.txt\nleft-only     Zed.txt\nleft-only     _under.txt\nleft-only     alpha.txt\n5 differences: 5 only in left, 0 only in right, 0 changed, 0 type changed\n" "" scan sort_a sort_b)
+
+# Deep trees are walked to the bottom.
+file(MAKE_DIRECTORY "${TMP}/deep_a/a/b/c/d" "${TMP}/deep_b/a/b/c/d")
+put(deep_a/a/b/c/d/leaf.txt "1")
+put(deep_b/a/b/c/d/leaf.txt "2")
+expect(deep_tree 1 "changed       a/b/c/d/leaf.txt\n1 difference: 0 only in left, 0 only in right, 1 changed, 0 type changed\n" "" scan deep_a deep_b)
+
+# Links and unreadable files, on systems where they can be made.
+if(NOT WIN32)
+  file(MAKE_DIRECTORY "${TMP}/link_a/real" "${TMP}/link_b/real")
+  put(link_a/real/f.txt "same")
+  put(link_b/real/f.txt "same")
+  file(CREATE_LINK real "${TMP}/link_a/alias" SYMBOLIC)
+  file(MAKE_DIRECTORY "${TMP}/broken_b")
+  file(CREATE_LINK nowhere "${TMP}/broken_b/broken" SYMBOLIC)
+  expect(link_to_folder 1 "left-only     alias/\nleft-only     alias/f.txt\n2 differences: 2 only in left, 0 only in right, 0 changed, 0 type changed\n" "" scan link_a link_b)
+  expect(broken_link 3 "" "bridge: cannot read right: broken\nbridge: scan stopped because some paths could not be read\n" scan link_a broken_b)
+endif()
+
 message(STATUS "bridge checks passed: ${checks}")
