@@ -27,3 +27,13 @@ fun apply(source_root, dest_root, actions, failures)
         catch e
             append(failures, a.shown)
     return done
+
+# Check that every file the plan copies can be read, before anything is
+# written. Unreadable paths are added to unreadable.
+fun readable(source_root, actions, unreadable)
+    for a in actions
+        if a.kind == "copy" or a.kind == "update"
+            try
+                files.read(scan.join(source_root, a.path))
+            catch e
+                append(unreadable, a.path)

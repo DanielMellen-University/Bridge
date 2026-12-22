@@ -78,6 +78,13 @@ fun run_sync(rest)
             eprint("bridge: conflict at {a.path}: a file on one side and a folder on the other")
         eprint("bridge: sync stopped and copied nothing")
         os.exit(1)
+    let unreadable = []
+    apply.readable(source, actions, unreadable)
+    if len(unreadable) > 0
+        for p in unreadable
+            eprint("bridge: cannot read source: {p}")
+        eprint("bridge: sync stopped because some paths could not be read")
+        os.exit(3)
     if dest_missing
         try
             files.make_dir(dest)
