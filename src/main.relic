@@ -3,8 +3,11 @@ use std/os
 use scan
 use compare
 use report
+use plan
+use apply
 use std/lists
 use std/strings
+use std/files
 
 let VERSION = "0.1.0"
 
@@ -22,6 +25,42 @@ fun usage_error(message)
     eprint("bridge: {message}")
     eprint(USAGE)
     os.exit(2)
+
+# Read the two folders after a command name. Handles "--" and rejects
+# options and the wrong number of folders. Returns [first, second].
+fun two_folders(rest, command, names)
+    let no_options = false
+    if len(rest) > 0 and rest[0] == "--"
+        rest = slice(rest, 1, len(rest))
+        no_options = true
+    if len(rest) != 2
+        usage_error("{command} needs two folders, {names}")
+    for word in rest
+        if not no_options and strings.starts_with(word, "-") and word != "-"
+            usage_error("unknown option '{word}' for {command} (use -- before a folder name starting with '-')")
+    return [scan.clean_root(rest[0]), scan.clean_root(rest[1])]
+
+fun run_sync(rest)
+    let roots = two_folders(rest, "sync", "SOURCE and DEST")
+    let source = roots[0]
+    let dest = roots[1]
+    let problem = scan.root_problem(source, "source")
+    if problem != ""
+        eprint("bridge: " + problem)
+        os.exit(3)
+    if files.exists(dest) and not files.is_dir(dest)
+        eprint("bridge: dest path '{dest}' is not a folder")
+        os.exit(3)
+    let d = {entries: {}, errors: []}
+    if files.exists(dest)
+        d = scan.scan(dest)
+    let s = scan.scan(source)
+    let errors = []
+    let rows = compare.compare(source, dest, s, d, errors)
+    let actions = plan.plan(rows, s, d)
+    for line in report.plan_lines(actions)
+        print(line)
+    print(report.plan_summary(actions))
 
 fun main()
     let args = os.args()
@@ -75,6 +114,9 @@ fun main()
         print(report.summary(counts))
         if counts["left-only"] + counts["right-only"] + counts["changed"] + counts["type-changed"] > 0
             os.exit(1)
+        return
+    if args[0] == "sync"
+        run_sync(slice(args, 1, len(args)))
         return
     usage_error("unknown command '{args[0]}'")
 
