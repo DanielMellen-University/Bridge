@@ -58,6 +58,10 @@ fun run_sync(rest)
     let errors = []
     let rows = compare.compare(source, dest, s, d, errors)
     let actions = plan.plan(rows, s, d)
+    if files.exists(dest) == false
+        files.make_dir(dest)
+    let failures = []
+    apply.apply(source, dest, actions, failures)
     for line in report.plan_lines(actions)
         print(line)
     print(report.plan_summary(actions))
