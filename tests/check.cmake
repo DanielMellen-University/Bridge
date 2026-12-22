@@ -221,4 +221,16 @@ put(up_d/one.txt "2")
 expect(sync_update_only 0 "update        one.txt\nsynced: 0 copied, 1 updated, 0 folders created\n" "" sync up_s up_d)
 expect_text(sync_update_only up_d/one.txt "1")
 
+
+# Binary files: a changed binary file with NUL bytes is replaced whole,
+# including when the new one is shorter.
+file(MAKE_DIRECTORY "${TMP}/bin_s" "${TMP}/bin_d")
+configure_file("${SRC}/tests/data/bin_fe.dat" "${TMP}/bin_s/b.dat" COPYONLY)
+configure_file("${SRC}/tests/data/bin_ff.dat" "${TMP}/bin_d/b.dat" COPYONLY)
+put(bin_d/long.dat "0123456789")
+configure_file("${SRC}/tests/data/bin_ff.dat" "${TMP}/bin_s/long.dat" COPYONLY)
+expect(sync_binary 0 "update        b.dat\nupdate        long.dat\nsynced: 0 copied, 2 updated, 0 folders created\n" "" sync bin_s bin_d)
+expect_same_bytes(sync_binary bin_s/b.dat bin_d/b.dat)
+expect_same_bytes(sync_binary bin_s/long.dat bin_d/long.dat)
+
 message(STATUS "bridge checks passed: ${checks}")
