@@ -29,3 +29,39 @@ fun root_problem(root, side)
     catch e
         return "cannot list " + side + " folder '{root}'"
     return ""
+
+# Walk the tree under root. entries maps each relative path (with "/"
+# separators) to {kind, size}: kind is "file" or "dir", size is the byte
+# count of a file and 0 for a folder. errors collects paths that could not
+# be read. Folders are recorded too, so an empty folder on one side shows up.
+fun walk(root, rel, entries, errors)
+    let dir = join(root, rel)
+    let names = []
+    try
+        names = files.list(dir)
+    catch e
+        append(errors, rel)
+        return
+    for name in names
+        let child_rel = name
+        if rel != ""
+            child_rel = rel + "/" + name
+        let child = join(root, child_rel)
+        if files.is_dir(child)
+            entries[child_rel] = {kind: "dir", size: 0}
+            walk(root, child_rel, entries, errors)
+        else if files.exists(child)
+            try
+                entries[child_rel] = {kind: "file", size: files.size(child)}
+            catch e
+                append(errors, child_rel)
+        else
+            # Listed but missing: a broken link, or removed during the scan.
+            append(errors, child_rel)
+
+# Scan root. Returns {entries, errors}.
+fun scan(root)
+    let entries = {}
+    let errors = []
+    walk(root, "", entries, errors)
+    return {entries: entries, errors: errors}

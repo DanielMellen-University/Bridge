@@ -38,7 +38,10 @@ fun main()
         if problem != ""
             eprint("bridge: " + problem)
             os.exit(2)
-        print("scan {left} {right}")
+        let l = scan.scan(left)
+        let r = scan.scan(right)
+        print("left entries {len(l.entries)}, errors {len(l.errors)}")
+        print("right entries {len(r.entries)}, errors {len(r.errors)}")
         return
     usage_error("unknown command '{args[0]}'")
 
