@@ -1,0 +1,15 @@
+# Backlog
+
+1. Repository setup, CI on Linux and Windows, and a command that scans two folders and lists differences. Done.
+2. One-way sync that copies new and changed files.
+3. Preview mode that shows every planned change without applying it.
+4. Record of the last sync, to tell which side changed a file and detect deletions.
+5. Two-way sync using that record.
+6. Conflicts keep both copies, with names showing which side each came from.
+7. Deletions move to a trash folder instead of being removed outright.
+8. Ignore rules for files and folders.
+9. Interrupted syncs are safe to resume and never leave half-written files.
+10. Sync file permissions where supported.
+11. Log of every sync that can be reviewed later.
+12. Undo command that reverses the last sync.
+13. Release v1.0.0 with docs and examples.
