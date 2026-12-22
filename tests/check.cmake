@@ -270,4 +270,18 @@ expect(sync_one_folder 2 "" "bridge: sync needs two folders, SOURCE and DEST\n${
 expect(sync_three_folders 2 "" "bridge: sync needs two folders, SOURCE and DEST\n${usage}" sync ow_s ow_d ow_d)
 expect(sync_unknown_option 2 "" "bridge: unknown option '--dry' for sync (use -- before a folder name starting with '-')\n${usage}" sync --dry ow_d)
 
+
+# "--" lets a folder name start with a dash.
+file(MAKE_DIRECTORY "${TMP}/-ds" "${TMP}/-dd")
+put(-ds/f.txt "f\n")
+expect(sync_dash_folder 0 "copy          f.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync -- -ds -dd)
+expect_text(sync_dash_folder -dd/f.txt "f\n")
+expect(sync_dash_folder_without_dashes 2 "" "bridge: unknown option '-ds' for sync (use -- before a folder name starting with '-')\n${usage}" sync -ds -dd)
+
+# Folder names with spaces.
+file(MAKE_DIRECTORY "${TMP}/sp s" "${TMP}/sp d")
+put("sp s/my file.txt" "1\n")
+expect(sync_spaced_names 0 "copy          my file.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync "sp s" "sp d")
+expect_text(sync_spaced_names "sp d/my file.txt" "1\n")
+
 message(STATUS "bridge checks passed: ${checks}")
