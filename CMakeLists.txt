@@ -18,3 +18,8 @@ endif()
 enable_testing()
 
 relic_add_program(bridge src/main.relic)
+
+add_test(NAME bridge_cli
+  COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge>
+    -DTMP=${CMAKE_CURRENT_BINARY_DIR}/checks
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check.cmake)
