@@ -1,7 +1,7 @@
 # Turning comparison rows into the lines scan prints.
 use std/strings
 
-let LABEL_WIDTH = 12
+let LABEL_WIDTH = 14
 
 fun pad(label)
     return strings.pad_right(label, LABEL_WIDTH, " ")
