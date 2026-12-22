@@ -173,4 +173,10 @@ function(expect_same_bytes label a b)
 endfunction()
 
 
+# Identical folders: nothing to do.
+expect(sync_identical 0 "nothing to copy\n" "" sync same_a same_b)
+expect(sync_both_empty 0 "nothing to copy\n" "" sync empty_a empty_b)
+expect(sync_same_folder_twice 0 "nothing to copy\n" "" sync same_a same_a)
+expect(sync_trailing_slash 0 "nothing to copy\n" "" sync same_a/ same_b/)
+
 message(STATUS "bridge checks passed: ${checks}")
