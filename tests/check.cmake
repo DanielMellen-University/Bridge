@@ -131,6 +131,7 @@ if(NOT WIN32)
   expect(broken_link 3 "" "bridge: cannot read right: broken\nbridge: scan stopped because some paths could not be read\n" scan link_a broken_b)
 endif()
 
+
 # ---------------------------------------------------------------- sync
 
 # Check that a file under TMP has exactly the wanted text.
@@ -172,13 +173,11 @@ function(expect_same_bytes label a b)
   set(checks ${checks} PARENT_SCOPE)
 endfunction()
 
-
 # Identical folders: nothing to do.
 expect(sync_identical 0 "nothing to copy\n" "" sync same_a same_b)
 expect(sync_both_empty 0 "nothing to copy\n" "" sync empty_a empty_b)
 expect(sync_same_folder_twice 0 "nothing to copy\n" "" sync same_a same_a)
 expect(sync_trailing_slash 0 "nothing to copy\n" "" sync same_a/ same_b/)
-
 
 # New files and changed files are copied, new nested folders are made,
 # empty folders are made, and a file only in dest stays.
@@ -204,7 +203,6 @@ expect_text(sync_one_way ow_s/a/ch.txt "source\n")
 expect(sync_again 0 "nothing to copy\n" "" sync ow_s ow_d)
 expect(sync_left_dest_only 1 "right-only    keep.txt\n1 difference: 0 only in left, 1 only in right, 0 changed, 0 type changed\n" "" scan ow_s ow_d)
 
-
 # A missing dest folder is created, with parents.
 file(MAKE_DIRECTORY "${TMP}/md_s/sub")
 put(md_s/sub/f.txt "f\n")
@@ -221,7 +219,6 @@ put(up_d/one.txt "2")
 expect(sync_update_only 0 "update        one.txt\nsynced: 0 copied, 1 updated, 0 folders created\n" "" sync up_s up_d)
 expect_text(sync_update_only up_d/one.txt "1")
 
-
 # Binary files: a changed binary file with NUL bytes is replaced whole,
 # including when the new one is shorter.
 file(MAKE_DIRECTORY "${TMP}/bin_s" "${TMP}/bin_d")
@@ -232,7 +229,6 @@ configure_file("${SRC}/tests/data/bin_ff.dat" "${TMP}/bin_s/long.dat" COPYONLY)
 expect(sync_binary 0 "update        b.dat\nupdate        long.dat\nsynced: 0 copied, 2 updated, 0 folders created\n" "" sync bin_s bin_d)
 expect_same_bytes(sync_binary bin_s/b.dat bin_d/b.dat)
 expect_same_bytes(sync_binary bin_s/long.dat bin_d/long.dat)
-
 
 # Type conflicts stop the sync before anything is copied.
 file(MAKE_DIRECTORY "${TMP}/tc_s/x" "${TMP}/tc_d")
@@ -256,7 +252,6 @@ put(tm_d/r "r")
 expect(sync_two_conflicts 1 "" "bridge: conflict at p/q: a file on one side and a folder on the other\nbridge: conflict at r: a file on one side and a folder on the other\nbridge: sync stopped and copied nothing\n" sync tm_s tm_d)
 expect_missing(sync_two_conflicts tm_d/a.txt)
 
-
 # Bad roots.
 put(sync_file.txt "x")
 expect(sync_missing_source 3 "" "bridge: source folder 'missing' does not exist\n" sync missing ow_d)
@@ -270,7 +265,6 @@ expect(sync_one_folder 2 "" "bridge: sync needs two folders, SOURCE and DEST\n${
 expect(sync_three_folders 2 "" "bridge: sync needs two folders, SOURCE and DEST\n${usage}" sync ow_s ow_d ow_d)
 expect(sync_unknown_option 2 "" "bridge: unknown option '--dry' for sync (use -- before a folder name starting with '-')\n${usage}" sync --dry ow_d)
 
-
 # "--" lets a folder name start with a dash.
 file(MAKE_DIRECTORY "${TMP}/-ds" "${TMP}/-dd")
 put(-ds/f.txt "f\n")
@@ -283,5 +277,12 @@ file(MAKE_DIRECTORY "${TMP}/sp s" "${TMP}/sp d")
 put("sp s/my file.txt" "1\n")
 expect(sync_spaced_names 0 "copy          my file.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync "sp s" "sp d")
 expect_text(sync_spaced_names "sp d/my file.txt" "1\n")
+
+# Broken links, where they can be made.
+if(NOT WIN32)
+  file(MAKE_DIRECTORY "${TMP}/bl_s" "${TMP}/bl_d")
+  file(CREATE_LINK nowhere "${TMP}/bl_s/broken" SYMBOLIC)
+  expect(sync_broken_link 3 "" "bridge: cannot read source: broken\nbridge: sync stopped because some paths could not be read\n" sync bl_s bl_d)
+endif()
 
 message(STATUS "bridge checks passed: ${checks}")
