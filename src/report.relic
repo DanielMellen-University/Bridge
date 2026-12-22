@@ -1,0 +1,44 @@
+# Turning comparison rows into the lines scan prints.
+use std/strings
+
+let LABEL_WIDTH = 12
+
+fun pad(label)
+    return strings.pad_right(label, LABEL_WIDTH, " ")
+
+# The path as printed: folders end in "/" so they read as folders.
+fun shown_path(row, l, r)
+    let e = none
+    if row.path in l.entries
+        e = l.entries[row.path]
+    else if row.path in r.entries
+        e = r.entries[row.path]
+    if e != none and e.kind == "dir"
+        return row.path + "/"
+    return row.path
+
+# Lines for every difference, in the order the rows came (path order).
+# Same paths are left out.
+fun lines(rows, l, r)
+    let out = []
+    for row in rows
+        if row.status != "same"
+            append(out, pad(row.status) + shown_path(row, l, r))
+    return out
+
+# Count differences by status.
+fun counts(rows)
+    let c = {"left-only": 0, "right-only": 0, "changed": 0, "type-changed": 0}
+    for row in rows
+        if row.status != "same"
+            c[row.status] = c[row.status] + 1
+    return c
+
+fun summary(c)
+    let total = c["left-only"] + c["right-only"] + c["changed"] + c["type-changed"]
+    if total == 0
+        return "no differences"
+    let word = "differences"
+    if total == 1
+        word = "difference"
+    return "{total} {word}: {c["left-only"]} only in left, {c["right-only"]} only in right, {c["changed"]} changed, {c["type-changed"]} type changed"

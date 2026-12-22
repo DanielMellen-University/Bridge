@@ -2,6 +2,7 @@
 use std/os
 use scan
 use compare
+use report
 
 let VERSION = "0.1.0"
 
@@ -42,8 +43,10 @@ fun main()
         let l = scan.scan(left)
         let r = scan.scan(right)
         let errors = []
-        for row in compare.compare(left, right, l, r, errors)
-            print("{row.status} {row.path}")
+        let rows = compare.compare(left, right, l, r, errors)
+        for line in report.lines(rows, l, r)
+            print(line)
+        print(report.summary(report.counts(rows)))
         print("errors {len(errors)}")
         return
     usage_error("unknown command '{args[0]}'")
