@@ -260,6 +260,10 @@ fun run_sync(rest)
         os.exit(3)
     if record_problem != ""
         eprint("bridge: synced, but the last-sync record could not be written: {record_problem}")
+        if last.status == "ok"
+            eprint("bridge: the previous record was kept, so the next sync classifies against the older baseline")
+        else
+            eprint("bridge: the next sync will be a first sync")
         os.exit(3)
 
 fun main()

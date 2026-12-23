@@ -682,4 +682,32 @@ endif()
 file(REMOVE "${TMP}/rec_d/x")
 expect(record_after_conflict_clears 0 "mkdir         x/ (new-left)\ncopy          x/in.txt (new-left)\nsynced: 1 copied, 0 updated, 1 folder created\n" "" sync rec_s rec_d)
 
+# If the copies land but the record cannot be written, sync says so
+# and exits 3; an unchanged record is not rewritten at all, so a
+# read-only dest with nothing to copy still succeeds.
+if(NOT WIN32)
+  execute_process(COMMAND id -u OUTPUT_VARIABLE record_uid OUTPUT_STRIP_TRAILING_WHITESPACE)
+  if(NOT record_uid STREQUAL "0")
+    file(MAKE_DIRECTORY "${TMP}/rw_s" "${TMP}/rw_d")
+    put(rw_s/a.txt "a1\n")
+    expect(record_rw_first 0 "${first_sync}copy          a.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync rw_s rw_d)
+    file(READ "${TMP}/rw_d/.bridge/last-sync.txt" rw_record_before)
+    file(CHMOD "${TMP}/rw_d/.bridge" PERMISSIONS OWNER_READ OWNER_EXECUTE)
+    put(rw_s/a.txt "a2\n")
+    expect(record_write_fails 3 "update        a.txt (changed-left)\nsynced: 0 copied, 1 updated, 0 folders created\n" "bridge: synced, but the last-sync record could not be written: cannot write the record in 'rw_d/.bridge'\nbridge: the previous record was kept, so the next sync classifies against the older baseline\n" sync rw_s rw_d)
+    expect_text(record_write_fails_copy_landed rw_d/a.txt "a2\n")
+    file(READ "${TMP}/rw_d/.bridge/last-sync.txt" rw_record_after)
+    if(NOT rw_record_after STREQUAL rw_record_before)
+      message(FATAL_ERROR "record_write_fails_keeps_old: record changed despite the failed write")
+    endif()
+    file(CHMOD "${TMP}/rw_d/.bridge" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+    # The copy landed, so both sides now hold the new bytes against
+    # the older record: converged, nothing to copy, record refreshed.
+    expect(record_write_recovers 0 "nothing to copy\n" "" sync rw_s rw_d)
+    file(CHMOD "${TMP}/rw_d" "${TMP}/rw_d/.bridge" PERMISSIONS OWNER_READ OWNER_EXECUTE)
+    expect(record_identical_not_rewritten 0 "nothing to copy\n" "" sync rw_s rw_d)
+    file(CHMOD "${TMP}/rw_d" "${TMP}/rw_d/.bridge" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+  endif()
+endif()
+
 message(STATUS "bridge checks passed: ${checks}")
