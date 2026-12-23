@@ -2,7 +2,7 @@
 
 ## Goal
 
-Bridge keeps two folders the same. It copies changes one way now. Later it will copy both ways, keep both copies on a conflict, move deleted files to a trash folder, skip paths by ignore rules, survive an interrupted run, log each sync and undo the last one. This note covers what `scan` and one-way `sync` do now and the choices that later steps build on.
+Bridge keeps two folders the same. It copies changes one way now and records each sync, so it can tell which side changed or deleted a path. Later it will copy both ways, keep both copies on a conflict, move deleted files to a trash folder, survive an interrupted run, log each sync and undo the last one. This note covers what `scan` and one-way `sync` do now and the choices that later steps build on.
 
 ## Layout
 
@@ -15,7 +15,9 @@ Bridge keeps two folders the same. It copies changes one way now. Later it will 
 | `src/report.relic` | output lines and the summaries, including preview |
 | `src/plan.relic` | turns a comparison into a list of sync actions |
 | `src/apply.relic` | carries out a sync plan |
+| `src/record.relic` | the last-sync record: fingerprint, format, classification |
 | `tests/check.cmake` | runs `bridge` and checks stdout, stderr and exit code |
+| `tests/last_sync.relic` | native checks of the fingerprint, record format and classification |
 
 The build uses Relic's CMake support (`relic_add_program`). Relic is pinned to commit `c0759ada29ecb3720e6f0d2469b5c3791b15d02a`, fetched by CMake, or taken from `-DRELIC_SOURCE_DIR`.
 
@@ -109,7 +111,7 @@ The status is padded to 14 columns. Folders end in `/`, except a `type-changed` 
 
 ## Preview
 
-`sync --preview SOURCE DEST` (or `--dry-run`) builds the same plan as sync and prints it with a preview summary, then stops before any write: a missing DEST is reported as a folder that would be created and is left missing. Conflicts appear in the plan as `conflict` lines and exit 1; unreadable paths exit 3 before the plan is printed, as in sync. Preview is the plan printed without applying it, which is the shape later two-way work reuses.
+`sync --preview SOURCE DEST` (or `--dry-run`) builds the same plan as sync and prints it with a preview summary, then stops before any write: a missing DEST is reported as a folder that would be created and is left missing. Conflicts appear in the plan as `conflict` lines and exit 1; unreadable paths exit 3 before the plan is printed, as in sync. Preview is the plan printed without applying it, which is the shape later two-way work reuses. It shows the same last-sync labels and first-sync note as sync, and never writes the record.
 
 ## One-way sync
 
@@ -131,7 +133,44 @@ Before anything is written, sync stops if there is a conflict (exit 1, nothing c
 
 The output lists every planned action, then a summary with the number of files copied, files updated and folders created, or `nothing to copy`. If some writes failed, the listed actions are the planned ones, and the failures are on standard error.
 
-One-way sync does not delete anything in DEST and does not yet write to a temporary file first, so an interrupted copy can leave a partial file. Safe writes are planned for a later step.
+One-way sync does not delete anything in DEST and does not yet write copied files to a temporary file first, so an interrupted copy can leave a partial file. Safe writes are planned for a later step. The last-sync record below is the exception: it is written through a temporary file and a rename.
+
+## Last-sync record
+
+After each successful sync, Bridge writes a record of every path's state on both sides to `DEST/.bridge/last-sync.txt`. The record lives in the dest because one-way sync never writes to the source, and the top-level `.bridge` folder is reserved in both roots so the record is never scanned or copied. The record belongs to the dest folder and assumes the same source and dest pair; pointing a different source at the same dest without deleting the record classifies against the wrong baseline, so the README tells the user to delete it when the pair changes.
+
+The format is versioned text, one line per path in sorted order:
+
+```
+bridge-last-sync 1
+LEFT-STATE<TAB>RIGHT-STATE<TAB>ESCAPED-PATH
+checksum FINGERPRINT
+```
+
+A state is `-` for absent, `d` for a folder, or `f:SIZE:FINGERPRINT` for a file. Paths escape backslashes, tabs and line breaks, so spaces need no escaping and one line always holds one path. The checksum is the fingerprint of every byte before the checksum line. Decoding is strict: header and version, checksum, field shapes, canonical sizes, path validity (relative, no dot components, not in `.bridge`), no path absent on both sides, and strictly sorted paths are all checked. Anything the encoder could not have written is damaged, never guessed at.
+
+Relic has no hash and no modification times, so the fingerprint is FNV-1a over 32 bits written in Relic, fed three bytes per character (the code point, low byte first), which covers binary contents as read. Size is recorded beside it. It is not a security hash, and it does not need to be: the plan still comes from the byte comparison, so a fingerprint collision can only blur a label, never skip a copy.
+
+Paths that exist on only one side are recorded with the other side absent. That is what stops a file deleted in SOURCE from looking like a new dest file on the next sync: after the deletion is reported once, the path is a known dest-only path and classifies as unchanged until it moves again.
+
+Classification compares each side's current state with its recorded state:
+
+| Label | Meaning |
+|---|---|
+| `unchanged` | neither side moved, including a known one-sided path, and both sides moving to the same state |
+| `new-left` / `new-right` | appeared on that side since the record |
+| `changed-left` / `changed-right` | only that side's state differs, kind changes included |
+| `deleted-left` / `deleted-right` | was on that side, is gone, the other side unmoved |
+| `changed-both` | both sides differ, including a deletion against a change |
+| `deleted-both` | gone from both sides |
+
+Sync wiring: the record is loaded after both scans and before comparing, so a damaged record stops sync and preview with exit 3 before anything is written, with a message naming the file and the recovery (delete it, and the next sync is a first sync). Current states are then built by reading and fingerprinting every scanned file on both sides; a file that cannot be read stops the sync with exit 3, including a dest-only file, because its state could not be recorded honestly. Classification feeds the report only: plan lines carry their label, such as `copy (deleted-right)`, and a labelled path with no action, such as `deleted-left`, gets its own line in path order.
+
+Apply behavior is unchanged one-way source-wins, which is the scope boundary for this step. A source deletion is reported and the dest copy is left alone; a dest deletion is reported as a deletion, not a new file, and restored from the source; a dest edit is reported as `changed-right` or `changed-both` and overwritten. Two-way sync, conflict copies and trash are the later steps that act on the labels instead.
+
+The record is written only after a clean apply: conflicts, unreadable paths and failed writes leave the old record untouched and say so, so the next sync still classifies against the last successful baseline. Writing goes through `.bridge/last-sync.txt.tmp` renamed over the record, so an interruption leaves the old record or the new one. An unchanged record is not rewritten, so a read-only dest with nothing to copy still succeeds. If the copies land but the record cannot be written, sync reports the copies, exits 3, and says whether the previous record was kept or the next sync will be a first sync. Preview never writes the record or its folder.
+
+A missing record is a first sync: the output says so, because without a baseline a deletion looks like a file that was never there, and the sync writes the record at the end. There are no labels on a first sync. Ignore rules apply to the record as they do to the scans, and mode bits are not recorded; the opt-in permission comparison stays a scan-time check. In permission mode the state folder and record are handled without following links, a fresh record gets mode 0644, and a linked record or state folder is reported as damaged.
 
 ## Relic limits that shape later steps
 
@@ -139,13 +178,12 @@ One-way sync does not delete anything in DEST and does not yet write to a tempor
 - Folders cannot be renamed (`files.rename` refuses a folder), and files are renamed with replace. Safe writes can still use a temporary file and a rename over the target.
 - No permission bits can be read or set.
 - No link detection: links are followed, and a link cannot be told apart from its target.
-- No hash function in the standard library. A fingerprint for the last-sync record has to be written in Relic.
+- No hash function in the standard library. The last-sync fingerprint is FNV-1a written in Relic.
 - Reads load a whole file into memory.
 - On Windows, names that differ only in case are the same file.
 
 ## Planned shape
 
-- A scan result is a map from relative path to kind and size. Sync will add a fingerprint per file and reuse the walk and comparison.
+- A scan result is a map from relative path to kind and size. Sync adds a fingerprint per file for the last-sync record and reuses the walk and comparison.
 - Two-way sync will extend the plan with more actions (move to trash, keep both). Preview prints the plan, and sync applies it.
-- The last-sync record will list each path with its fingerprint, stored in a file inside or beside the folders.
 - Conflict copies will be named after the path with the side added, for example `notes.txt.left` and `notes.txt.right`.
