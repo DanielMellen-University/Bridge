@@ -256,3 +256,11 @@ if(WIN32 OR (BRIDGE_POSIX_MODES_AVAILABLE AND TARGET OpenSSL::Crypto))
     -DTMP=${CMAKE_CURRENT_BINARY_DIR}/two-way-cli
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/two_way_cli.cmake)
 endif()
+
+if(WIN32 OR (BRIDGE_POSIX_MODES_AVAILABLE AND TARGET OpenSSL::Crypto))
+  add_test(NAME bridge_two_way_interrupt
+    COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge>
+    -DINTERRUPT=$<TARGET_FILE:bridge_interrupt_fixture>
+    -DTMP=${CMAKE_CURRENT_BINARY_DIR}/two-way-interrupt
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/two_way_interrupt.cmake)
+endif()
