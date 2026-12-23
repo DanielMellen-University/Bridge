@@ -338,6 +338,8 @@ fun run(left, right, rules, preview, allow_delete, keep_conflicts = false)
             print("recorded deletions require --delete; nothing was changed")
             if not preview
                 return 1
+        if needs_delete and allow_delete
+            two_way_trash.preflight(left, right, proposal.actions)
         if preview
             print("preview: " + str(len(proposal.actions)) + " two-way changes; nothing was written")
             return 0

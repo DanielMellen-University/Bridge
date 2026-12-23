@@ -36,3 +36,25 @@ fun retire(root, path, bytes, proof)
     let result = two_way_io.trash_release(root, path, proof.payload, bytes, proof.receipt, proof.description)
     if result != "ok"
         fail("trash retirement returned " + result + "; protected recovery: " + proof.receipt)
+
+fun preflight(left, right, actions)
+    let needs_left = false
+    let needs_right = false
+    let total = 0
+    for a in actions
+        if two_way_plan.candidate_deletion(a)
+            let state = a.right
+            if a.kind == "remove-left"
+                needs_left = true
+                state = a.left
+            else
+                needs_right = true
+            describe(a.path, state)
+            if state.kind == "file"
+                total = total + state.size
+                if total > 1073741824
+                    fail("planned recovery data exceeds the trash size limit; no changes were applied")
+    if needs_left and two_way_io.trash_vault(left) == "unsafe"
+        fail("left trash vault is unsafe or not private; no changes were applied")
+    if needs_right and two_way_io.trash_vault(right) == "unsafe"
+        fail("right trash vault is unsafe or not private; no changes were applied")
