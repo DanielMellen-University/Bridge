@@ -17,3 +17,6 @@ fun read(path) = host_call("bridge_permissions_read", [path])
 # New files use an exclusive create; updates verify a regular descriptor
 # before truncating. Byte writes and mode changes use that same file.
 fun write(path, bytes, value, fresh) = host_call("bridge_permissions_write", [path, bytes, value, fresh])
+
+# No-follow directory enumeration for permission-aware tree walks.
+fun list(path) = host_call("bridge_permissions_list", [path])

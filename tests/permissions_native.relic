@@ -75,3 +75,13 @@ if permissions.supported()
     permissions.write(created, "short", 416, false)
     if permissions.read(created) != "short" or permissions.mode(created) != 416
         fail("permission-aware replacement must truncate and apply the new mode")
+    let names = permissions.list(base + "/dir")
+    if len(names) != 1 or names[0] != "file"
+        fail("native listing must exclude dot entries and preserve listed names")
+    let refused_list = false
+    try
+        permissions.list(base + "/link")
+    catch e
+        refused_list = true
+    if not refused_list
+        fail("permission-aware listing dereferenced a directory symlink")

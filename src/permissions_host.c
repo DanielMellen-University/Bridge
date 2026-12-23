@@ -6,6 +6,7 @@
 #include "relic.h"
 #include <string.h>
 #if defined(BRIDGE_POSIX_MODES)
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdlib.h>
@@ -191,6 +192,51 @@ fail:
     return rl_fail(cx, "cannot read regular file bytes");
 }
 
+static int list_directory(rl_ctx *cx, rl_value args, rl_value *out) {
+    const rl_str *path = path_arg(cx, args);
+    const char *leaf = NULL;
+    char *copy;
+    DIR *dir;
+    rl_value items;
+    int parent, fd = -1, saved;
+    if (!path) return RL_ERR;
+    copy = malloc(path->len + 1);
+    if (!copy) return rl_fail(cx, "cannot allocate directory path");
+    memcpy(copy, path->data, path->len + 1);
+    parent = parent_at(copy, &leaf);
+    if (parent >= 0) {
+        fd = openat(parent, leaf, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        close(parent);
+    }
+    free(copy);
+    if (fd < 0) return rl_fail(cx, "cannot open directory without following links");
+    dir = fdopendir(fd);
+    if (!dir) {
+        close(fd);
+        return rl_fail(cx, "cannot open directory stream");
+    }
+    items = rl_list_new(0);
+    for (;;) {
+        struct dirent *entry;
+        rl_value name;
+        errno = 0;
+        entry = readdir(dir);
+        if (!entry) break;
+        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
+            continue;
+        name = rl_str_new(entry->d_name, strlen(entry->d_name));
+        rl_list_push((rl_list *)items.u.o, name);
+        rl_release(name);
+    }
+    saved = errno;
+    if (closedir(dir) != 0 || saved != 0) {
+        rl_release(items);
+        return rl_fail(cx, "cannot finish reading directory names");
+    }
+    *out = items;
+    return RL_OK;
+}
+
 static int ordinary_mode(rl_value value) {
     return value.k == RL_INT && value.u.i >= 0 && value.u.i <= 0777;
 }
@@ -320,6 +366,13 @@ static int bridge_host_call(rl_ctx *cx, rl_fun *self, int argc,
     if (argc == 2 && named(argv[0], "bridge_permissions_write")) {
 #if defined(BRIDGE_POSIX_MODES)
         return write_regular(cx, argv[1], out);
+#else
+        return rl_fail(cx, "file permissions are unsupported");
+#endif
+    }
+    if (argc == 2 && named(argv[0], "bridge_permissions_list")) {
+#if defined(BRIDGE_POSIX_MODES)
+        return list_directory(cx, argv[1], out);
 #else
         return rl_fail(cx, "file permissions are unsupported");
 #endif
