@@ -35,8 +35,13 @@ static int original_ok(const char *relative) {
         const char *slash = strchr(component, '/');
         size_t n = slash ? (size_t)(slash - component) : strlen(component);
         if (component == relative && n == 7 && part_starts(component, ".bridge", 7)) return 0;
-        if (n == (sizeof BRIDGE_STAGE_PREFIX - 1) + 16 &&
-            part_starts(component, BRIDGE_STAGE_PREFIX, sizeof BRIDGE_STAGE_PREFIX - 1)) return 0;
+        const size_t prefix = sizeof BRIDGE_STAGE_PREFIX - 1;
+        if (n == prefix + 16 && part_starts(component, BRIDGE_STAGE_PREFIX, prefix)) {
+            int reserved = 1;
+            for (size_t i = prefix; i < n; ++i)
+                if (!strchr("0123456789abcdef", ascii_lower((unsigned char)component[i]))) reserved = 0;
+            if (reserved) return 0;
+        }
         if (!slash) return 1;
         component = slash + 1;
     }

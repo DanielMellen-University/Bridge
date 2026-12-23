@@ -209,3 +209,17 @@ file(SHA256 "${SRC}/tests/data/bin_ff.dat" expected_bin)
 if(NOT saved_bin STREQUAL expected_bin)
   message(FATAL_ERROR "trash modified the exact binary file bytes")
 endif()
+
+# A lookalike that does not have a native staging identifier is an
+# ordinary sync path, not a reserved interrupted-stage artifact.
+set(named_l "${TMP}/named-left")
+set(named_r "${TMP}/named-right")
+set(ordinary ".bridge-stage-zzzzzzzzzzzzzzzz")
+file(MAKE_DIRECTORY "${named_l}" "${named_r}")
+file(WRITE "${named_l}/${ordinary}" "ordinary filename")
+run(0 sync --two-way "${named_l}" "${named_r}")
+file(REMOVE "${named_l}/${ordinary}")
+run(0 sync --two-way --delete "${named_l}" "${named_r}")
+missing("${named_r}/${ordinary}")
+file(GLOB named_copy "${named_r}/.bridge/log/trash/*.payload")
+bytes("${named_copy}" "ordinary filename")
