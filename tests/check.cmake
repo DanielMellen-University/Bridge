@@ -323,7 +323,7 @@ expect(preview_empty 0 "preview: nothing to copy (nothing changed)\n" "" sync --
 
 
 # Preview does not create a missing dest folder.
-expect(preview_missing_dest 0 "preview: dest folder 'pv_new' would be created\nmkdir         sub/\ncopy          ch.txt\ncopy          new.txt\ncopy          sub/deep.txt\npreview: 3 to copy, 0 to update, 1 folder to create (nothing changed)\n" "" sync --preview pv_s pv_new)
+expect(preview_missing_dest 0 "preview: dest folder 'pv_new' would be created\ncopy          ch.txt\ncopy          new.txt\nmkdir         sub/\ncopy          sub/deep.txt\npreview: 3 to copy, 0 to update, 1 folder to create (nothing changed)\n" "" sync --preview pv_s pv_new)
 expect_missing(preview_missing_dest pv_new)
 
 
