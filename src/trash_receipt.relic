@@ -17,3 +17,16 @@ fun encode(path, kind, size, digest, escape)
     if safe == "" or strings.contains(safe, "\n") or strings.contains(safe, chr(13))
         fail("trash receipt path encoding is invalid")
     return "bridge-trash 1\nkind " + kind + "\npath " + safe + "\nsize " + str(size) + "\nsha256 " + digest + "\n"
+
+# Native journal stamps contain a timestamp and a unique attempt
+# suffix. The two files from a single deletion share its identifier.
+fun names(stamp)
+    if len(stamp) != 49 or not strings.ends_with(stamp, ".entry")
+        fail("invalid native trash attempt name")
+    let tag = slice(stamp, 0, len(stamp) - 6)
+    let i = 0
+    while i < len(tag)
+        if not strings.contains("0123456789abcdefTZ.-", tag[i])
+            fail("invalid native trash attempt name")
+        i = i + 1
+    return {receipt: DIRECTORY + "/" + tag + ".path", payload: DIRECTORY + "/" + tag + ".payload"}

@@ -27,3 +27,15 @@ try
 catch e
     rejected = true
 expect("weak fingerprint does not enter a recovery receipt", rejected, true)
+
+let first = trash_receipt.names("20261223T123456.123456789Z-0123456789abcdef.entry")
+let next_entry = trash_receipt.names("20261223T123456.123456789Z-0123456789abcdee.entry")
+expect("receipt matches the deletion attempt", first.receipt, ".bridge/log/trash/20261223T123456.123456789Z-0123456789abcdef.path")
+expect("payload shares the receipt identifier", first.payload, ".bridge/log/trash/20261223T123456.123456789Z-0123456789abcdef.payload")
+expect("repeated deletions get different names even at the same timestamp", first.receipt == next_entry.receipt, false)
+rejected = false
+try
+    trash_receipt.names("../20261223T123456.123456789Z-0123456789abcdef.entry")
+catch e
+    rejected = true
+expect("malformed attempt cannot escape the private folder", rejected, true)
