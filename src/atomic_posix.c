@@ -9,6 +9,7 @@
 #include "atomic_stage.h"
 #include "log_local.h"
 #include "conflict_vault.h"
+#include "trash_native.h"
 #include "two_way_native.h"
 #include <inttypes.h>
 #include <dirent.h>
@@ -439,7 +440,7 @@ done:
     return result;
 }
 
-static int private_conflict_directory(int fd) {
+static int private_vault_directory(int fd) {
     struct stat st;
     return fstat(fd, &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid == geteuid() &&
            !(st.st_mode & 077) && !protected_acl(fd);
@@ -463,7 +464,7 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
     if (!copy) return -1;
     parent = target_parent(root, copy, &leaf);
     if (parent < 0) goto free_copy;
-    if (conflict && !private_conflict_directory(parent)) {
+    if (conflict && !private_vault_directory(parent)) {
         result = BRIDGE_WRITE_METADATA;
         goto close_parent;
     }
@@ -571,17 +572,17 @@ done:
     return log;
 }
 
-int bridge_conflict_private(const char *root, int create) {
+static int private_log_child(const char *root, const char *leaf, int create) {
     int missing, parent = log_directory(root, create, &missing), result = -1;
     if (parent < 0) return missing ? 0 : -1;
-    int fd = openat(parent, "conflicts", dir_flags);
+    int fd = openat(parent, leaf, dir_flags);
     if (fd < 0 && errno == ENOENT && create) {
-        if (mkdirat(parent, "conflicts", 0700) == 0 || errno == EEXIST)
-            fd = openat(parent, "conflicts", dir_flags);
+        if (mkdirat(parent, leaf, 0700) == 0 || errno == EEXIST)
+            fd = openat(parent, leaf, dir_flags);
     }
     if (fd < 0 && errno == ENOENT && !create) result = 0;
     if (fd >= 0) {
-        if (private_conflict_directory(fd)) result = 1;
+        if (private_vault_directory(fd)) result = 1;
         close(fd);
     }
     close(parent);
@@ -593,6 +594,14 @@ int bridge_log_private(const char *root, int create) {
     if (dir < 0) return missing ? 0 : -1;
     close(dir);
     return 1;
+}
+
+int bridge_conflict_private(const char *root, int create) {
+    return private_log_child(root, "conflicts", create);
+}
+
+int bridge_trash_private(const char *root, int create) {
+    return private_log_child(root, "trash", create);
 }
 
 int bridge_log_find(const char *root, struct bridge_log_selection *view) {
