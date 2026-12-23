@@ -1,6 +1,7 @@
 # Ignore rules are matched against relative paths, with "/" separators.
 # A rule that selects a directory prunes the entire subtree at the walker.
 use std/strings
+use std/files
 
 # A bare name matches at any depth. Slash-containing rules are rooted.
 # A leading slash can explicitly root a simple name.
@@ -18,6 +19,16 @@ fun rule_problem(rule)
         if part == "." or part == ".."
             return "dot path components are not supported"
     return ""
+
+# Return the file's original line numbers for actionable diagnostics.
+fun read_file(path)
+    let lines = []
+    let line = 1
+    for raw in strings.split(files.read(path), "\n")
+        if raw != ""
+            append(lines, {number: line, pattern: raw})
+        line = line + 1
+    return lines
 
 fun compile(rule)
     let path = strings.replace(rule, "\\", "/")

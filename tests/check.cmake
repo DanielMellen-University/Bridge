@@ -323,4 +323,9 @@ expect(ignore_dot_rule 2 "" "bridge: --ignore: dot path components are not suppo
 expect(ignore_absolute_drive 2 "" "bridge: --ignore: drive prefixes and colons are not supported\n${usage}" scan --ignore C:/x ignore_scan_left ignore_scan_right)
 expect(ignore_empty_rule 2 "" "bridge: --ignore: pattern cannot be empty\n${usage}" scan --ignore / ignore_scan_left ignore_scan_right)
 
+put(ignore_list.txt "skip.txt\n")
+expect(ignore_file 0 "no differences\n" "" scan --ignore-file ignore_list.txt ignore_scan_left ignore_scan_right)
+expect(ignore_file_missing 3 "" "bridge: cannot read ignore file 'no-ignore-list'\n" sync --ignore-file no-ignore-list ignore_scan_left ignore_target_missing)
+expect_missing(ignore_file_missing ignore_target_missing)
+
 message(STATUS "bridge checks passed: ${checks}")

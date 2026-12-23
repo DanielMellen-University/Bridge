@@ -33,13 +33,30 @@ fun usage_error(message)
 fun ignore_options(rest, command)
     let rules = []
     let i = 0
-    while i < len(rest) and rest[i] == "--ignore"
+    while i < len(rest) and (rest[i] == "--ignore" or rest[i] == "--ignore-file")
+        let option = rest[i]
         if i + 1 >= len(rest) or rest[i + 1] == "--"
-            usage_error("--ignore needs a pattern for {command}")
-        let problem = ignore.rule_problem(rest[i + 1])
-        if problem != ""
-            usage_error("--ignore: " + problem)
-        append(rules, ignore.compile(rest[i + 1]))
+            if option == "--ignore"
+                usage_error("--ignore needs a pattern for {command}")
+            usage_error("--ignore-file needs a file path for {command}")
+        let value = rest[i + 1]
+        if option == "--ignore"
+            let problem = ignore.rule_problem(value)
+            if problem != ""
+                usage_error("--ignore: " + problem)
+            append(rules, ignore.compile(value))
+        else
+            let lines = []
+            try
+                lines = ignore.read_file(value)
+            catch e
+                eprint("bridge: cannot read ignore file '{value}'")
+                os.exit(3)
+            for line in lines
+                let problem = ignore.rule_problem(line.pattern)
+                if problem != ""
+                    usage_error("ignore file '{value}' line {line.number}: {problem}")
+                append(rules, ignore.compile(line.pattern))
         i = i + 2
     return {rest: slice(rest, i, len(rest)), rules: rules}
 
