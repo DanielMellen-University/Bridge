@@ -300,6 +300,8 @@ fun preserve_conflicts(left, right, proposal, preview)
     try
         two_way_conflict_store.validate_baseline(left, right, proposal)
         two_way_conflict_store.verify_originals(left, right, retention)
+        two_way_conflict_store.verify_archive_set(left, right, retention)
+        two_way_conflict_store.validate_baseline(left, right, proposal)
     catch e
         log_failed_conflicts(left, right, "verify-error", completed)
         fail(e.message)

@@ -77,3 +77,11 @@ fun apply_one(left, right, entry)
     if two_way_io.conflict_vault(right) != "private" or two_way_io.read(right, path, true) != bytes
         fail("could not verify protected conflict copy " + item.name)
     return true
+
+fun verify_archive_set(left, right, retention)
+    let status = two_way_io.conflict_vault(right)
+    for item in retention.copies
+        let bytes = current_input(left, right, item)
+        let path = archive_path(item)
+        if compare_archive(right, item, status) != "existing" or two_way_io.read(right, path, true) != bytes
+            fail("a previously verified protected conflict copy changed: " + item.name)
