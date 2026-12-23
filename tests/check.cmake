@@ -762,4 +762,42 @@ if(POSIX_MODES)
   expect_missing(record_permissions_elsewhere_untouched pmrec_elsewhere/last-sync.txt)
 endif()
 
+# Folder deletions classify per path, folders included.
+file(MAKE_DIRECTORY "${TMP}/dir_s/sub" "${TMP}/dir_s/empty" "${TMP}/dir_d")
+put(dir_s/sub/inner.txt "inner\n")
+expect(record_dir_first 0 "${first_sync}mkdir         empty/\nmkdir         sub/\ncopy          sub/inner.txt\nsynced: 1 copied, 0 updated, 2 folders created\n" "" sync dir_s dir_d)
+file(REMOVE_RECURSE "${TMP}/dir_s/sub" "${TMP}/dir_s/empty")
+expect(record_dir_deleted_left 0 "deleted-left  empty/\ndeleted-left  sub/\ndeleted-left  sub/inner.txt\nnothing to copy\n" "" sync dir_s dir_d)
+expect_text(record_dir_deleted_left_keeps_dest dir_d/sub/inner.txt "inner\n")
+file(MAKE_DIRECTORY "${TMP}/dir2_s/sub" "${TMP}/dir2_d")
+put(dir2_s/sub/inner.txt "inner\n")
+expect(record_dir2_first 0 "${first_sync}mkdir         sub/\ncopy          sub/inner.txt\nsynced: 1 copied, 0 updated, 1 folder created\n" "" sync dir2_s dir2_d)
+file(REMOVE_RECURSE "${TMP}/dir2_d/sub")
+expect(record_dir_deleted_right 0 "mkdir         sub/ (deleted-right)\ncopy          sub/inner.txt (deleted-right)\nsynced: 1 copied, 0 updated, 1 folder created\n" "" sync dir2_s dir2_d)
+
+# A file replaced by a folder on the source side is a changed-left
+# conflict, and the record is not advanced past it.
+file(MAKE_DIRECTORY "${TMP}/kind_s" "${TMP}/kind_d")
+put(kind_s/t.txt "t\n")
+expect(record_kind_first 0 "${first_sync}copy          t.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync kind_s kind_d)
+file(REMOVE "${TMP}/kind_s/t.txt")
+file(MAKE_DIRECTORY "${TMP}/kind_s/t.txt")
+put(kind_s/t.txt/inner.txt "inner\n")
+expect(record_kind_preview 1 "conflict      t.txt (changed-left)\ncopy          t.txt/inner.txt (new-left)\npreview: stopped by 1 conflict (nothing changed)\n" "" sync --preview kind_s kind_d)
+expect(record_kind_conflict 1 "" "bridge: conflict at t.txt: a file on one side and a folder on the other\nbridge: sync stopped and copied nothing\nbridge: last-sync record was not updated\n" sync kind_s kind_d)
+
+# Paths with spaces and a tab survive the record round trip.
+file(MAKE_DIRECTORY "${TMP}/tab_s" "${TMP}/tab_d")
+put("tab_s/my file.txt" "spaced\n")
+put("tab_s/a\tb.txt" "tabbed\n")
+expect(record_tab_first 0 "${first_sync}copy          a\tb.txt\ncopy          my file.txt\nsynced: 2 copied, 0 updated, 0 folders created\n" "" sync tab_s tab_d)
+file(READ "${TMP}/tab_d/.bridge/last-sync.txt" tab_record)
+string(FIND "${tab_record}" "a\\tb.txt" tab_escaped_at)
+if(tab_escaped_at EQUAL -1)
+  message(FATAL_ERROR "record_tab_escaped: tab path is not escaped in the record")
+endif()
+expect(record_tab_second 0 "nothing to copy\n" "" sync tab_s tab_d)
+put("tab_s/a\tb.txt" "tabbed again\n")
+expect(record_tab_changed 0 "update        a\tb.txt (changed-left)\nsynced: 0 copied, 1 updated, 0 folders created\n" "" sync tab_s tab_d)
+
 message(STATUS "bridge checks passed: ${checks}")
