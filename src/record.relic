@@ -175,3 +175,85 @@ fun encode(entries)
     for entry in entries
         body = body + encode_state(entry.left) + "\t" + encode_state(entry.right) + "\t" + escape_path(entry.path) + "\n"
     return body + "checksum " + fingerprint(body) + "\n"
+
+# A recorded path must be a relative path the walk could have
+# produced: no leading or trailing slash, no empty, dot or dot-dot
+# component, and not inside the reserved state folder.
+fun valid_path(path)
+    if path == "" or strings.starts_with(path, "/") or strings.ends_with(path, "/")
+        return false
+    if strings.contains(path, "//")
+        return false
+    let parts = strings.split(path, "/")
+    if parts[0] == ".bridge"
+        return false
+    for part in parts
+        if part == "." or part == ".."
+            return false
+    return true
+
+# Read a record back. Returns {entries, problem}: entries maps each
+# path to {path, left, right}. Any text encode could not have written
+# is a problem, never a guess: a damaged record must stop the sync
+# clearly rather than classify against a half-read baseline.
+fun decode(text)
+    let bad = {entries: {}, problem: ""}
+    if text == "" or not strings.ends_with(text, "\n")
+        bad.problem = "record is truncated"
+        return bad
+    if strings.contains(text, chr(13))
+        bad.problem = "record has carriage returns"
+        return bad
+    let lines = strings.split(text, "\n")
+    # The trailing newline leaves one empty piece after the last line.
+    if len(lines) < 3
+        bad.problem = "record is truncated"
+        return bad
+    if lines[0] != HEADER
+        if strings.starts_with(lines[0], "bridge-last-sync ")
+            bad.problem = "unsupported record version in '" + lines[0] + "'"
+        else
+            bad.problem = "record header is missing"
+        return bad
+    let seal = lines[len(lines) - 2]
+    if not strings.starts_with(seal, "checksum ") or not is_fingerprint(slice(seal, 9, len(seal)))
+        bad.problem = "record checksum line is missing or malformed"
+        return bad
+    let body = slice(text, 0, len(text) - len(seal) - 1)
+    if fingerprint(body) != slice(seal, 9, len(seal))
+        bad.problem = "record checksum does not match its contents"
+        return bad
+    let entries = {}
+    let previous = ""
+    let i = 1
+    while i < len(lines) - 2
+        let fields = strings.split(lines[i], "\t")
+        if len(fields) != 3
+            bad.problem = "record line " + str(i + 1) + " does not have three fields"
+            return bad
+        let left = decode_state(fields[0])
+        if left.problem != ""
+            bad.problem = "record line " + str(i + 1) + ": " + left.problem
+            return bad
+        let right = decode_state(fields[1])
+        if right.problem != ""
+            bad.problem = "record line " + str(i + 1) + ": " + right.problem
+            return bad
+        let unescaped = unescape_path(fields[2])
+        if unescaped.problem != ""
+            bad.problem = "record line " + str(i + 1) + ": " + unescaped.problem
+            return bad
+        let path = unescaped.path
+        if not valid_path(path)
+            bad.problem = "record line " + str(i + 1) + " has an invalid path"
+            return bad
+        if left.state.kind == "absent" and right.state.kind == "absent"
+            bad.problem = "record line " + str(i + 1) + " records a path absent on both sides"
+            return bad
+        if previous != "" and not (previous < path)
+            bad.problem = "record paths are not in sorted order"
+            return bad
+        previous = path
+        entries[path] = {path: path, left: left.state, right: right.state}
+        i = i + 1
+    return {entries: entries, problem: ""}

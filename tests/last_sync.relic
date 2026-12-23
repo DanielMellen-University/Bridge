@@ -47,3 +47,25 @@ let sample_entries = [
 ]
 expect("record text", record.encode(sample_entries), "bridge-last-sync 1\nf:3:b55d4613\tf:3:b55d4613\tabc.txt\nd\t-\tsub\nchecksum 7f33128d\n")
 expect("empty record text", record.encode([]), "bridge-last-sync 1\nchecksum 483e7b28\n")
+
+fun sealed(body)
+    return body + "checksum " + record.fingerprint(body) + "\n"
+
+let decoded = record.decode(record.encode(sample_entries))
+expect("record round trips without a problem", decoded.problem, "")
+expect("record round trips the left state", decoded.entries["abc.txt"].left.fingerprint, "b55d4613")
+expect("record round trips a one-sided folder", decoded.entries["sub"].right.kind, "absent")
+expect("empty record decodes", record.decode(record.encode([])).problem, "")
+expect("tampered record fails its checksum", record.decode("bridge-last-sync 1\nd\td\tsub\nchecksum 00000000\n").problem != "", true)
+expect("truncated record is a problem", record.decode("bridge-last-sync 1\nd\td\tsub").problem != "", true)
+expect("empty record file is a problem", record.decode("").problem != "", true)
+expect("future version is a problem", record.decode(sealed("bridge-last-sync 2\n")).problem != "", true)
+expect("missing header is a problem", record.decode(sealed("hello\n")).problem != "", true)
+expect("crlf record is a problem", record.decode("bridge-last-sync 1" + chr(13) + "\nchecksum 483e7b28" + chr(13) + "\n").problem != "", true)
+expect("duplicate path is a problem", record.decode(sealed("bridge-last-sync 1\nd\td\ta\nd\td\ta\n")).problem != "", true)
+expect("unsorted paths are a problem", record.decode(sealed("bridge-last-sync 1\nd\td\tb\nd\td\ta\n")).problem != "", true)
+expect("both sides absent is a problem", record.decode(sealed("bridge-last-sync 1\n-\t-\ta\n")).problem != "", true)
+expect("dot-dot path is a problem", record.decode(sealed("bridge-last-sync 1\nd\td\t../a\n")).problem != "", true)
+expect("reserved path is a problem", record.decode(sealed("bridge-last-sync 1\nd\td\t.bridge/x\n")).problem != "", true)
+expect("bad state in a line is a problem", record.decode(sealed("bridge-last-sync 1\nq\td\ta\n")).problem != "", true)
+expect("extra field is a problem", record.decode(sealed("bridge-last-sync 1\nd\td\ta\tb\n")).problem != "", true)
