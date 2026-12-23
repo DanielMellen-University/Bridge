@@ -5,7 +5,7 @@ file(REMOVE_RECURSE "${TMP}")
 file(MAKE_DIRECTORY "${TMP}")
 
 function(run program wanted label src dst)
-  execute_process(COMMAND "${program}" sync "${src}" "${dst}"
+  execute_process(COMMAND "${program}" sync ${ARGN} "${src}" "${dst}"
     RESULT_VARIABLE code OUTPUT_VARIABLE out ERROR_VARIABLE err)
   if(NOT code STREQUAL "${wanted}")
     message(FATAL_ERROR "${label}: exit ${code}, wanted ${wanted}\n${out}\n${err}")
@@ -14,7 +14,7 @@ endfunction()
 
 function(interrupt where label src dst)
   execute_process(COMMAND "${CMAKE_COMMAND}" -E env "BRIDGE_TEST_INTERRUPT=${where}"
-    "${INTERRUPT}" sync "${src}" "${dst}"
+    "${INTERRUPT}" sync ${ARGN} "${src}" "${dst}"
     RESULT_VARIABLE code OUTPUT_VARIABLE out ERROR_VARIABLE err)
   if(NOT code STREQUAL "97")
     message(FATAL_ERROR "${label}: no injected stop at ${where}, got ${code}\n${out}\n${err}")
@@ -134,3 +134,22 @@ if(NOT code STREQUAL "0")
   message(FATAL_ERROR "production binary responded to the fixture stop variable")
 endif()
 bytes("${dst}/a.txt" "a-complete-new")
+
+if(POSIX_MODES)
+  seed(mode_resume src dst before)
+  file(CHMOD "${src}/a.txt" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE)
+  file(CHMOD "${dst}/a.txt" PERMISSIONS OWNER_READ OWNER_WRITE GROUP_READ)
+  interrupt(data-before-rename "mode staged, old file still private" "${src}" "${dst}" --permissions)
+  bytes("${dst}/a.txt" "a-old")
+  bytes("${dst}/.bridge/last-sync.txt" "${before}")
+  execute_process(COMMAND stat -c %a "${dst}/a.txt" OUTPUT_VARIABLE mode OUTPUT_STRIP_TRAILING_WHITESPACE)
+  if(NOT mode STREQUAL "640")
+    message(FATAL_ERROR "interruption changed previous ordinary mode: ${mode}")
+  endif()
+  run("${EXE}" 0 "resume permission copy" "${src}" "${dst}" --permissions)
+  bytes("${dst}/a.txt" "a-complete-new")
+  execute_process(COMMAND stat -c %a "${dst}/a.txt" OUTPUT_VARIABLE mode OUTPUT_STRIP_TRAILING_WHITESPACE)
+  if(NOT mode STREQUAL "750")
+    message(FATAL_ERROR "completed permission copy lost source mode: ${mode}")
+  endif()
+endif()
