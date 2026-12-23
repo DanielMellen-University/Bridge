@@ -4,7 +4,7 @@
 2. One-way sync that copies new and changed files. Done.
 3. Preview mode that shows every planned change without applying it. Done.
 4. Record of the last sync, to tell which side changed a file and detect deletions. Done.
-5. Two-way sync using that record.
+5. Two-way sync using that record (done, #9).
 6. Conflicts keep both copies, with names showing which side each came from.
 7. Deletions move to a trash folder instead of being removed outright.
 8. Ignore rules for files and folders (done, #4).
