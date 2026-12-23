@@ -277,7 +277,7 @@ whole-tree transaction and does not promise isolation from concurrent
 writers. Log records describe only verified completed actions and
 controlled failures, not paths moved immediately before an abrupt exit.
 The private state contains paths and hashes, not file payloads. Deletions
-require an explicit flag, and trash/undo intentionally remain separate.
+require an explicit flag and an independent protected recovery entry; undo intentionally remains separate.
 
 ### Preservation-only archive
 
@@ -307,3 +307,25 @@ The operation journal uses a distinct two-way-conflicts mode and records
 the direction and original relative path of completed copies, not file
 contents or fingerprints. This log does not claim that ordinary sync
 finished or that a conflict was resolved.
+
+## Explicit deletion recovery
+
+Existing two-way deletion planning still needs `--delete`, a verified
+counterpart, and no plan conflicts. One-way mode does not acquire any
+deletion authority. The root losing a file holds its own private
+`.bridge/log/trash`, outside the scanned trees. Attempt identifiers reuse the
+native journal timestamp/uniqueness format, with a strict native filename
+validator. Every file attempt publishes an exclusive staged payload and a
+separate original-path receipt; empty directories need receipts only.
+The state directory and published archive retain native owner privacy.
+
+A removal cannot reach the native retirement path until the receipt
+describes the planned original path and exact bytes and the protected
+recovery matches. POSIX checks again at the guarded quarantine step and
+restores rather than discarding the staged original if verification fails.
+Windows checks while the original object is guarded and before marking it
+for deletion. Failed archive publication does not remove the original. If
+live processing is interrupted after a complete archive but before
+retirement, retry publishes a fresh distinct entry. Partial private attempts
+are retained. There is no automatic undo, purge, or promise that a
+multi-file sync is a transaction.
