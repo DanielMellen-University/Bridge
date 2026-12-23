@@ -214,7 +214,7 @@ before it publishes, and refuses unsupported attributes, extended metadata
 and named streams on the old file. It is not a general file-metadata backup.
 A failure confirming directory durability after a record rename reports the
 uncertainty, not that the old record necessarily remains. macOS behavior
-has not been verified.
+has not been verified; its adapter refuses extended ACLs or unknown ACL status.
 
 ## Exit codes
 

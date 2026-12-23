@@ -19,6 +19,7 @@
 #include <sys/syscall.h>
 #include <sys/xattr.h>
 #elif defined(__APPLE__)
+#include <sys/acl.h>
 #include <sys/xattr.h>
 #endif
 
@@ -110,9 +111,18 @@ static int protected_acl(int fd) {
     /* Replacing an inode cannot silently turn an extended ACL into rwx. */
     if (fgetxattr(fd, "system.posix_acl_access", NULL, 0) >= 0) return 1;
     return errno != ENODATA && errno != ENOTSUP;
+#elif defined(__APPLE__)
+    /* Darwin ACLs are distinct from its extended attribute list.
+     * Even an allocated empty ACL may carry flags we do not preserve. */
+    acl_t acl = acl_get_fd_np(fd, ACL_TYPE_EXTENDED);
+    if (acl) {
+        acl_free(acl);
+        return 1;
+    }
+    return errno != ENOENT;
 #else
     (void)fd;
-    return 0;
+    return 1;
 #endif
 }
 
