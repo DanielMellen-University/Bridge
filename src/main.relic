@@ -127,6 +127,11 @@ fun print_first_sync_note(last)
     if last.status == "missing"
         print("first sync: no last-sync record, so deletions cannot be detected yet")
 
+fun log_failed_attempt(source, dest, with_modes, outcome, completed)
+    let problem = journal.append_entry(source, dest, with_modes, outcome, completed)
+    if problem != "" and len(completed) > 0
+        eprint("bridge: completed changes may be missing from the operation log: " + problem)
+
 fun run_sync(rest)
     let options = command_options(rest, "sync")
     let args = sync_args(options.rest)
@@ -218,6 +223,9 @@ fun run_sync(rest)
                 eprint("bridge: new destination path '{p}' already exists under filesystem lookup")
             eprint("bridge: sync stopped and copied nothing")
             os.exit(1)
+    if not preview and not dest_missing and journal.status(dest) == "unsafe"
+        eprint("bridge: sync log location is not private or safe; nothing was changed")
+        os.exit(3)
     let unreadable = []
     apply.readable(source, actions, unreadable, with_modes)
     if len(unreadable) > 0
@@ -233,32 +241,36 @@ fun run_sync(rest)
             print(line)
         print(report.preview_summary(actions))
         return
+    let completed = []
     if dest_missing
         try
             if permissions.supported()
                 permissions.mkdir(dest)
             else
                 files.make_dir(dest)
+            append(completed, {kind: "create-root", path: "."})
         catch e
             eprint("bridge: cannot create dest folder '{dest}'")
             os.exit(3)
     let failures = []
-    apply.apply(source, dest, actions, failures, with_modes)
+    apply.apply(source, dest, actions, failures, with_modes, completed)
     if with_modes and len(failures) > 0
         for p in failures
             eprint("bridge: cannot safely apply bytes or permissions at dest: {p}")
         eprint("bridge: permission sync did not finish; last-sync record was not updated")
+        log_failed_attempt(source, dest, with_modes, "incomplete", completed)
         os.exit(3)
     let record_status = {problem: "", uncertain: false}
     if len(failures) == 0
         let text = record.encode(record.post_entries(source_states, dest_states))
         if len(actions) > 0
-            let completed = completion.capture(source, dest, options.rules, with_modes)
-            if completed.problem != ""
-                eprint("bridge: " + completed.problem)
+            let verified = completion.capture(source, dest, options.rules, with_modes)
+            if verified.problem != ""
+                eprint("bridge: " + verified.problem)
                 eprint("bridge: last-sync record was not updated")
+                log_failed_attempt(source, dest, with_modes, "verify-error", completed)
                 os.exit(3)
-            text = completed.text
+            text = verified.text
         if text != last.text
             record_status = record.store(dest, text, with_modes, last.status == "missing")
     print_first_sync_note(last)
@@ -269,17 +281,24 @@ fun run_sync(rest)
         for p in failures
             eprint("bridge: cannot write dest: {p}")
         eprint("bridge: sync did not finish; last-sync record was not updated")
+        log_failed_attempt(source, dest, with_modes, "incomplete", completed)
         os.exit(3)
     if record_status.problem != ""
         if record_status.uncertain
             eprint("bridge: synced, but the last-sync " + record_status.problem)
             eprint("bridge: the next sync will read whichever complete record is present")
+            log_failed_attempt(source, dest, with_modes, "baseline-uncertain", completed)
             os.exit(3)
         eprint("bridge: synced, but the last-sync record could not be written: " + record_status.problem)
         if last.status == "ok"
             eprint("bridge: the previous record was kept, so the next sync classifies against the older baseline")
         else
             eprint("bridge: the next sync will be a first sync")
+        log_failed_attempt(source, dest, with_modes, "baseline-error", completed)
+        os.exit(3)
+    let log_problem = journal.append_entry(source, dest, with_modes, "complete", completed)
+    if log_problem != ""
+        eprint("bridge: sync finished, but its operation log could not be confirmed: " + log_problem)
         os.exit(3)
 
 fun run_log(rest)
