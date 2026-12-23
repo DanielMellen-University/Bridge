@@ -2,7 +2,7 @@
 
 Bridge keeps two folders the same. It compares file contents, not dates, keeps both copies when both sides changed a file, and can show planned changes before it applies them.
 
-Bridge is written in [Relic](https://github.com/DanielMellen-University/Relic). It has two commands: `scan`, which lists how two folders differ, and `sync`, which copies new and changed files from one folder to another.
+Bridge is written in [Relic](https://github.com/DanielMellen-University/Relic). It has two commands: `scan`, which lists how two folders differ, and `sync`, which copies new and changed files from one folder to another. `sync --preview` shows what a sync would do without changing anything.
 
 ## Build
 
@@ -68,16 +68,34 @@ update        2026/trip.jpg
 synced: 1 copied, 1 updated, 1 folder created
 ```
 
-When DEST already has everything, it prints `nothing to copy`. Running sync again after a successful sync changes nothing.
+When DEST already has everything, it prints `nothing to copy`. Running sync again after a successful sync changes nothing. Add `--preview` to see the plan first, as described below.
 
 If a path is a file on one side and a folder on the other, sync reports each such conflict, copies nothing and exits 1. If a path cannot be read, sync stops before writing anything and exits 3. If a file cannot be written to DEST, the other changes still run, the files that failed are listed and sync exits 3.
+
+## Preview a sync
+
+```sh
+bridge sync --preview SOURCE DEST
+```
+
+Preview prints the same `mkdir`, `copy` and `update` lines a sync would print, then a summary of what would happen. Nothing is created, copied or changed, including when DEST does not exist yet; preview says the dest folder would be created and leaves it missing. `--dry-run` means the same as `--preview`.
+
+```
+$ bridge sync --preview photos photos-backup
+mkdir         2026/new/
+copy          2026/new/a.jpg
+update        2026/trip.jpg
+preview: 1 to copy, 1 to update, 1 folder to create (nothing changed)
+```
+
+A path that is a file on one side and a folder on the other is shown as a `conflict` line, the summary says the preview stopped, and preview exits 1. A path that cannot be read exits 3, as with sync.
 
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
 | 0 | the folders are the same, sync finished, or help or version was printed |
-| 1 | scan found differences, or sync stopped on a conflict |
+| 1 | scan found differences, sync stopped on a conflict, or preview found a conflict |
 | 2 | wrong command or arguments |
 | 3 | a folder is missing or not a folder, a path could not be read, or sync could not write a file |
 

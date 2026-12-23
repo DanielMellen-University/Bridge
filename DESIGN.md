@@ -11,7 +11,7 @@ Bridge keeps two folders the same. It copies changes one way now. Later it will 
 | `src/main.relic` | command line, exit codes, error messages |
 | `src/scan.relic` | root checks and the tree walk |
 | `src/compare.relic` | pairs paths from both trees and decides each status |
-| `src/report.relic` | output lines and the summary |
+| `src/report.relic` | output lines and the summaries, including preview |
 | `src/plan.relic` | turns a comparison into a list of sync actions |
 | `src/apply.relic` | carries out a sync plan |
 | `tests/check.cmake` | runs `bridge` and checks stdout, stderr and exit code |
@@ -55,6 +55,10 @@ The status is padded to 14 columns. Folders end in `/`, except a `type-changed` 
 | 1 | differences found |
 | 2 | usage error |
 | 3 | bad root or unreadable path |
+
+## Preview
+
+`sync --preview SOURCE DEST` (or `--dry-run`) builds the same plan as sync and prints it with a preview summary, then stops before any write: a missing DEST is reported as a folder that would be created and is left missing. Conflicts appear in the plan as `conflict` lines and exit 1; unreadable paths exit 3 before the plan is printed, as in sync. Preview is the plan printed without applying it, which is the shape later two-way work reuses.
 
 ## One-way sync
 

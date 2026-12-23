@@ -11,7 +11,7 @@ use std/files
 
 let VERSION = "0.1.0"
 
-let USAGE = "usage: bridge scan LEFT RIGHT\n       bridge sync SOURCE DEST\n       bridge --help\n       bridge --version"
+let USAGE = "usage: bridge scan LEFT RIGHT\n       bridge sync [--preview] SOURCE DEST\n       bridge --help\n       bridge --version"
 
 fun usage()
     print("bridge {VERSION}: keep two folders the same")
@@ -21,6 +21,8 @@ fun usage()
     print("commands:")
     print("  scan LEFT RIGHT   list the paths that differ between LEFT and RIGHT")
     print("  sync SOURCE DEST  copy new and changed files from SOURCE to DEST")
+    print("  sync --preview SOURCE DEST")
+    print("                    show what sync would do, changing nothing")
 
 fun usage_error(message)
     eprint("bridge: {message}")
@@ -41,10 +43,30 @@ fun two_folders(rest, command, names)
             usage_error("unknown option '{word}' for {command} (use -- before a folder name starting with '-')")
     return [scan.clean_root(rest[0]), scan.clean_root(rest[1])]
 
+# Read the sync arguments: --preview (or --dry-run) anywhere before "--",
+# then SOURCE and DEST. Returns {preview, source, dest}.
+fun sync_args(rest)
+    let preview = false
+    let folders = []
+    let no_options = false
+    for word in rest
+        if not no_options and word == "--"
+            no_options = true
+        else if not no_options and (word == "--preview" or word == "--dry-run")
+            preview = true
+        else if not no_options and strings.starts_with(word, "-") and word != "-"
+            usage_error("unknown option '{word}' for sync (use -- before a folder name starting with '-')")
+        else
+            append(folders, word)
+    if len(folders) != 2
+        usage_error("sync needs two folders, SOURCE and DEST")
+    return {preview: preview, source: scan.clean_root(folders[0]), dest: scan.clean_root(folders[1])}
+
 fun run_sync(rest)
-    let roots = two_folders(rest, "sync", "SOURCE and DEST")
-    let source = roots[0]
-    let dest = roots[1]
+    let args = sync_args(rest)
+    let preview = args.preview
+    let source = args.source
+    let dest = args.dest
     let problem = scan.root_problem(source, "source")
     if problem != ""
         eprint("bridge: " + problem)
@@ -74,6 +96,11 @@ fun run_sync(rest)
         os.exit(3)
     let actions = plan.plan(rows, s, d)
     let bad = plan.conflicts(actions)
+    if preview and len(bad) > 0
+        for line in report.plan_lines(actions)
+            print(line)
+        print(report.preview_conflict_summary(len(bad)))
+        os.exit(1)
     if len(bad) > 0
         for a in bad
             eprint("bridge: conflict at {a.path}: a file on one side and a folder on the other")
@@ -86,6 +113,13 @@ fun run_sync(rest)
             eprint("bridge: cannot read source: {p}")
         eprint("bridge: sync stopped because some paths could not be read")
         os.exit(3)
+    if preview
+        if dest_missing
+            print("preview: dest folder '{dest}' would be created")
+        for line in report.plan_lines(actions)
+            print(line)
+        print(report.preview_summary(actions))
+        return
     if dest_missing
         try
             files.make_dir(dest)
