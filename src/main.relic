@@ -250,7 +250,7 @@ fun run_sync(rest)
     if len(failures) == 0
         let text = record.encode(record.post_entries(source_states, dest_states))
         if text != last.text
-            record_problem = record.store(dest, text, with_modes)
+            record_problem = record.store(dest, text, with_modes, last.status == "missing")
     print_first_sync_note(last)
     for line in report.sync_lines(actions, detections)
         print(line)

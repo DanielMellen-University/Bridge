@@ -16,6 +16,7 @@ use std/maps
 use scan
 use ignore
 use permissions
+use atomic
 
 # Bitwise xor of two bytes, spelled out because Relic has no bitwise
 # operators.
@@ -397,16 +398,12 @@ fun post_entries(left_states, right_states)
 # so it travels with the dest and the source is never written to.
 let RECORD_DIR = ".bridge"
 let RECORD_NAME = "last-sync.txt"
-let TEMP_NAME = "last-sync.txt.tmp"
 
 fun dir_path(dest)
     return scan.join(dest, RECORD_DIR)
 
 fun record_path(dest)
     return scan.join(scan.join(dest, RECORD_DIR), RECORD_NAME)
-
-fun temp_path(dest)
-    return scan.join(scan.join(dest, RECORD_DIR), TEMP_NAME)
 
 # Load the record from dest. Returns {status, entries, problem, text}
 # with status "missing" (no record yet: a first sync), "ok", or
@@ -454,37 +451,25 @@ fun load(dest, dest_missing, with_modes)
         return {status: "damaged", entries: {}, problem: decoded.problem, text: text}
     return {status: "ok", entries: decoded.entries, problem: "", text: text}
 
-# Store the record text in dest, through a temporary file renamed
-# over the record, so an interrupted write leaves the old record or
-# the new one, never half of one. Returns "" on success, else a
-# problem message. In permission mode the folder and temporary file
-# are handled without following links, and a fresh record gets mode
-# 0644 while an existing temporary file keeps its mode.
-fun store(dest, text, with_modes)
+# Publish the complete record only after all data actions succeed.
+# The same sibling staging path protects an existing record from partial writes.
+fun store(dest, text, with_modes, fresh)
     let folder = dir_path(dest)
-    let temp = temp_path(dest)
     try
         if with_modes
-            let folder_kind = permissions.kind(folder)
-            if folder_kind == "missing"
-                permissions.mkdir(folder)
-            else if folder_kind != "dir"
+            let kind = permissions.kind(folder)
+            if kind == "missing"
+                atomic.mkdir(dest, RECORD_DIR)
+            else if kind != "dir"
                 return "'.bridge' in the dest folder is not a real folder"
-            let temp_kind = permissions.kind(temp)
-            if temp_kind == "missing"
-                permissions.write(temp, text, 420, true)
-            else if temp_kind == "file"
-                permissions.write(temp, text, permissions.info(temp).mode, false)
-            else
-                return "the record temporary path is not a regular file"
-        else
-            files.make_dir(folder)
-            files.write(temp, text)
-        files.rename(temp, record_path(dest))
+        else if not files.exists(folder)
+            atomic.mkdir(dest, RECORD_DIR)
+        else if not files.is_dir(folder)
+            return "'.bridge' in the dest folder is not a folder"
+        let mode = -1
+        if with_modes and fresh
+            mode = 420
+        atomic.write(dest, RECORD_DIR + "/" + RECORD_NAME, text, mode, fresh, true)
     catch e
-        try
-            files.remove(temp)
-        catch ignored
-            let cleanup_failed = true
         return "cannot write the record in '" + folder + "'"
     return ""

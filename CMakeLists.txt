@@ -55,7 +55,8 @@ relic_add_program(bridge_last_sync tests/last_sync.relic
   DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/record.relic"
           "${CMAKE_CURRENT_SOURCE_DIR}/src/scan.relic"
           "${CMAKE_CURRENT_SOURCE_DIR}/src/ignore.relic"
-          "${CMAKE_CURRENT_SOURCE_DIR}/src/permissions.relic")
+          "${CMAKE_CURRENT_SOURCE_DIR}/src/permissions.relic"
+          "${CMAKE_CURRENT_SOURCE_DIR}/src/atomic.relic")
 
 add_test(NAME bridge_last_sync
   COMMAND ${CMAKE_COMMAND} -E env RELIC_LEAK_CHECK=1 $<TARGET_FILE:bridge_last_sync>)
