@@ -800,4 +800,28 @@ expect(record_tab_second 0 "nothing to copy\n" "" sync tab_s tab_d)
 put("tab_s/a\tb.txt" "tabbed again\n")
 expect(record_tab_changed 0 "update        a\tb.txt (changed-left)\nsynced: 0 copied, 1 updated, 0 folders created\n" "" sync tab_s tab_d)
 
+# Deleting the record is the recovery path: the next sync is a
+# first sync again and writes a fresh record.
+file(MAKE_DIRECTORY "${TMP}/heal_s" "${TMP}/heal_d")
+put(heal_s/a.txt "a1\n")
+expect(record_heal_first 0 "${first_sync}copy          a.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync heal_s heal_d)
+file(REMOVE "${TMP}/heal_d/.bridge/last-sync.txt")
+expect(record_missing_is_first_sync 0 "${first_sync}nothing to copy\n" "" sync heal_s heal_d)
+expect(record_missing_recreated 0 "nothing to copy\n" "" sync heal_s heal_d)
+
+# A tampered record fails its checksum and stops the sync; deleting
+# it recovers, at the cost of one first sync without labels.
+file(READ "${TMP}/heal_d/.bridge/last-sync.txt" heal_record)
+string(REPLACE "f:3:" "f:4:" heal_tampered "${heal_record}")
+file(WRITE "${TMP}/heal_d/.bridge/last-sync.txt" "${heal_tampered}")
+put(heal_s/a.txt "a2\n")
+expect(record_tampered 3 "" "bridge: last-sync record 'heal_d/.bridge/last-sync.txt' is damaged: record checksum does not match its contents\nbridge: nothing was changed; delete that file to treat the next sync as a first sync\n" sync heal_s heal_d)
+expect_text(record_tampered_copied_nothing heal_d/a.txt "a1\n")
+file(REMOVE "${TMP}/heal_d/.bridge/last-sync.txt")
+expect(record_tamper_recovery 0 "${first_sync}update        a.txt\nsynced: 0 copied, 1 updated, 0 folders created\n" "" sync heal_s heal_d)
+
+# A truncated record is damaged, never half-read.
+file(WRITE "${TMP}/heal_d/.bridge/last-sync.txt" "bridge-last-sync 1\nf:3:")
+expect(record_truncated 3 "" "bridge: last-sync record 'heal_d/.bridge/last-sync.txt' is damaged: record is truncated\nbridge: nothing was changed; delete that file to treat the next sync as a first sync\n" sync --preview heal_s heal_d)
+
 message(STATUS "bridge checks passed: ${checks}")
