@@ -348,3 +348,59 @@ int bridge_log_private(const char *root, int create) {
     close(dir);
     return 1;
 }
+
+int bridge_log_find(const char *root, struct bridge_log_selection *view) {
+    int missing, fd = log_directory(root, 0, &missing);
+    if (fd < 0) return missing ? 0 : -1;
+    DIR *dir = fdopendir(fd);
+    if (!dir) {
+        close(fd);
+        return -1;
+    }
+    int result = 0;
+    for (;;) {
+        struct dirent *entry;
+        errno = 0;
+        entry = readdir(dir);
+        if (!entry) {
+            if (errno) result = -1;
+            break;
+        }
+        if (bridge_log_select(view, entry->d_name) != 0) {
+            result = -1;
+            break;
+        }
+    }
+    return closedir(dir) != 0 ? -1 : result;
+}
+
+int bridge_log_read(const char *root, const char *entry, char *out, size_t limit, size_t *size) {
+    int missing, dir, file, result = -1;
+    struct stat st;
+    size_t used = 0;
+    char extra;
+    if (!bridge_log_name_ok(entry)) return -1;
+    dir = log_directory(root, 0, &missing);
+    if (dir < 0) return -1;
+    file = openat(dir, entry, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    close(dir);
+    if (file < 0) return -1;
+    if (fstat(file, &st) != 0 || !plain_file(&st) || st.st_uid != geteuid() ||
+        (st.st_mode & 077) || protected_acl(file) || st.st_size < 0 ||
+        (unsigned long long)st.st_size > limit) goto done;
+    while (used < (size_t)st.st_size) {
+        ssize_t n = read(file, out + used, (size_t)st.st_size - used);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) goto done;
+        used += (size_t)n;
+    }
+    ssize_t trailing;
+    do { trailing = read(file, &extra, 1); } while (trailing < 0 && errno == EINTR);
+    if (trailing == 0) {
+        *size = used;
+        result = 0;
+    }
+done:
+    close(file);
+    return result;
+}
