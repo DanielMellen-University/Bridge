@@ -19,7 +19,7 @@ fun state(root, path, kind)
     return two_way_plan.regular(two_way_io.size(bytes), two_way_io.digest(bytes))
 
 fun capture(root, rules)
-    let out = {states: {}, listed: {}, count: 0, path_bytes: 0, problem: ""}
+    let out = {states: {}, excluded_parents: {}, listed: {}, count: 0, path_bytes: 0, problem: ""}
     let queue = [{path: "", depth: 0}]
     let i = 0
     while i < len(queue)
@@ -48,6 +48,8 @@ fun capture(root, rules)
                 return out
             if scan.staging_name(name) or ignore.matches(rules, child)
                 out.listed[child] = "excluded"
+                for ancestor in two_way_plan.parents(child)
+                    out.excluded_parents[ancestor] = true
                 next
             if not two_way_record.valid_path(child)
                 out.problem = "a relative path cannot be recorded safely"

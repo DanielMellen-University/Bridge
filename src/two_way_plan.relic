@@ -59,17 +59,32 @@ fun candidate_deletion(action)
 # Applying a removal of a directory would also erase newly created
 # descendants from the other side. A directory is only removable if
 # every planned change inside it is a removal in the same direction.
+fun parents(path)
+    let parts = strings.split(path, "/")
+    let paths = []
+    let prefix = ""
+    let i = 0
+    while i < len(parts) - 1
+        if prefix != ""
+            prefix = prefix + "/"
+        prefix = prefix + parts[i]
+        append(paths, prefix)
+        i = i + 1
+    return paths
+
 fun subtree_conflicts(actions)
-    let out = []
+    let removals = {}
+    let blocked = {}
     for a in actions
-        if not candidate_deletion(a)
-            next
-        if a.left.kind != "dir" and a.right.kind != "dir"
-            next
-        for b in actions
-            if b.kind != a.kind and strings.starts_with(b.path, a.path + "/")
-                append(out, {path: a.path, child: b.path})
-                break
+        if candidate_deletion(a) and (a.left.kind == "dir" or a.right.kind == "dir")
+            removals[a.path] = a.kind
+    for a in actions
+        for path in parents(a.path)
+            if path in removals and path not in blocked and removals[path] != a.kind
+                blocked[path] = a.path
+    let out = []
+    for path in maps.keys_sorted(blocked)
+        append(out, {path: path, child: blocked[path]})
     return out
 
 # Plan application copies parents before children and removes children

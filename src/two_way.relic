@@ -30,10 +30,8 @@ fun path_problem(a, left_root, right_root, left, right)
         if a.kind == "remove-left"
             destination = left
             expected = a.left
-        if expected.kind == "dir"
-            for child in destination.listed
-                if destination.listed[child] == "excluded" and strings.starts_with(child, a.path + "/")
-                    return "folder still contains excluded or interrupted staging paths"
+        if expected.kind == "dir" and a.path in destination.excluded_parents
+            return "folder still contains excluded or interrupted staging paths"
         return ""
     let root = right_root
     let destination = right
@@ -87,6 +85,8 @@ fun prepare(left_root, right_root, rules)
     let right = inspect(right_root, rules)
     let known = usable_baseline(baseline.states, rules)
     let actions = two_way_plan.actions(known, left.states, right.states)
+    if len(actions) > 4096
+        fail("two-way plan exceeds the bounded operation journal; narrow the selection with ignore rules")
     let legacy = {}
     if baseline.status == "missing"
         legacy = legacy_entries(right_root)
