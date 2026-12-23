@@ -2,6 +2,7 @@
 use std/os
 use scan
 use ignore
+use permissions
 use compare
 use report
 use plan
@@ -12,7 +13,7 @@ use std/files
 
 let VERSION = "0.1.0"
 
-let USAGE = "usage: bridge scan [--ignore PATTERN] [--ignore-file FILE] LEFT RIGHT\n       bridge sync [--preview] [--ignore PATTERN] [--ignore-file FILE] SOURCE DEST\n       bridge --help\n       bridge --version"
+let USAGE = "usage: bridge scan [--permissions] [--ignore PATTERN] [--ignore-file FILE] LEFT RIGHT\n       bridge sync [--preview] [--ignore PATTERN] [--ignore-file FILE] SOURCE DEST\n       bridge --help\n       bridge --version"
 
 fun usage()
     print("bridge {VERSION}: keep two folders the same")
@@ -25,6 +26,9 @@ fun usage()
     print("  sync --preview SOURCE DEST")
     print("                    show what sync would do, changing nothing")
     print("")
+    print("permission options:")
+    print("  --permissions   include ordinary file modes when supported")
+    print("")
     print("ignore options (repeat before the folder names):")
     print("  --ignore PATTERN  skip a path pattern in both folders")
     print("  --ignore-file FILE  read one skip pattern per line")
@@ -36,14 +40,19 @@ fun usage_error(message)
 
 # Parse opt-in exclusions before either folder. Stop at "--" so the
 # existing folder argument handling still owns the end-of-options marker.
-fun ignore_options(rest, command)
+fun command_options(rest, command)
     let rules = []
+    let wants_modes = false
     let i = 0
     let passthrough = []
     while i < len(rest)
         let option = rest[i]
         if command == "sync" and (option == "--preview" or option == "--dry-run")
             append(passthrough, option)
+            i = i + 1
+            next
+        if option == "--permissions" and command == "scan"
+            wants_modes = true
             i = i + 1
             next
         if option != "--ignore" and option != "--ignore-file"
@@ -76,7 +85,15 @@ fun ignore_options(rest, command)
     while i < len(rest)
         append(passthrough, rest[i])
         i = i + 1
-    return {rest: passthrough, rules: rules}
+    return {rest: passthrough, rules: rules, wants_modes: wants_modes}
+
+fun permission_mode(requested)
+    if not requested
+        return false
+    if not permissions.supported()
+        eprint("bridge: file permissions are not supported on this platform; using content only")
+        return false
+    return true
 
 # Read the sync arguments: --preview (or --dry-run) anywhere before "--",
 # then SOURCE and DEST. Returns {preview, source, dest}.
@@ -98,7 +115,7 @@ fun sync_args(rest)
     return {preview: preview, source: scan.clean_root(folders[0]), dest: scan.clean_root(folders[1])}
 
 fun run_sync(rest)
-    let options = ignore_options(rest, "sync")
+    let options = command_options(rest, "sync")
     let args = sync_args(options.rest)
     let preview = args.preview
     let source = args.source
@@ -195,7 +212,7 @@ fun main()
         print("bridge {VERSION}")
         return
     if args[0] == "scan"
-        let options = ignore_options(slice(args, 1, len(args)), "scan")
+        let options = command_options(slice(args, 1, len(args)), "scan")
         let rest = options.rest
         let no_options = false
         if len(rest) > 0 and rest[0] == "--"
@@ -206,22 +223,23 @@ fun main()
         for word in rest
             if not no_options and strings.starts_with(word, "-") and word != "-"
                 usage_error("unknown option '{word}' for scan (use -- before a folder name starting with '-')")
+        let with_modes = permission_mode(options.wants_modes)
         let left = scan.clean_root(rest[0])
         let right = scan.clean_root(rest[1])
-        let problem = scan.root_problem(left, "left")
+        let problem = scan.root_problem(left, "left", with_modes)
         if problem == ""
-            problem = scan.root_problem(right, "right")
+            problem = scan.root_problem(right, "right", with_modes)
         if problem != ""
             eprint("bridge: " + problem)
             os.exit(3)
-        let l = scan.scan_filtered(left, options.rules)
-        let r = scan.scan_filtered(right, options.rules)
+        let l = scan.scan_filtered(left, options.rules, with_modes)
+        let r = scan.scan_filtered(right, options.rules, with_modes)
         let errors = []
         for p in l.errors
             append(errors, "left: " + p)
         for p in r.errors
             append(errors, "right: " + p)
-        let rows = compare.compare(left, right, l, r, errors)
+        let rows = compare.compare(left, right, l, r, errors, with_modes)
         if len(errors) > 0
             for p in lists.sort(errors)
                 eprint("bridge: cannot read {p}")
@@ -231,7 +249,7 @@ fun main()
             print(line)
         let counts = report.counts(rows)
         print(report.summary(counts))
-        if counts["left-only"] + counts["right-only"] + counts["changed"] + counts["type-changed"] > 0
+        if counts["left-only"] + counts["right-only"] + counts["changed"] + counts["type-changed"] + counts["permission-only"] > 0
             os.exit(1)
         return
     if args[0] == "sync"

@@ -40,6 +40,8 @@ function(bridge_use_permission_host target)
   endif()
 endfunction()
 
+bridge_use_permission_host(bridge)
+
 relic_add_program(bridge_permissions_native tests/permissions_native.relic
   DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/permissions.relic"
           "${CMAKE_CURRENT_SOURCE_DIR}/src/scan.relic"
