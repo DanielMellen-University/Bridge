@@ -8,6 +8,7 @@ use report
 use plan
 use apply
 use record
+use completion
 use std/lists
 use std/strings
 use std/files
@@ -232,7 +233,7 @@ fun run_sync(rest)
         return
     if dest_missing
         try
-            if with_modes
+            if permissions.supported()
                 permissions.mkdir(dest)
             else
                 files.make_dir(dest)
@@ -246,11 +247,18 @@ fun run_sync(rest)
             eprint("bridge: cannot safely apply bytes or permissions at dest: {p}")
         eprint("bridge: permission sync did not finish; last-sync record was not updated")
         os.exit(3)
-    let record_problem = ""
+    let record_status = {problem: "", uncertain: false}
     if len(failures) == 0
         let text = record.encode(record.post_entries(source_states, dest_states))
+        if len(actions) > 0
+            let completed = completion.capture(source, dest, options.rules, with_modes)
+            if completed.problem != ""
+                eprint("bridge: " + completed.problem)
+                eprint("bridge: last-sync record was not updated")
+                os.exit(3)
+            text = completed.text
         if text != last.text
-            record_problem = record.store(dest, text, with_modes)
+            record_status = record.store(dest, text, with_modes, last.status == "missing")
     print_first_sync_note(last)
     for line in report.sync_lines(actions, detections)
         print(line)
@@ -260,8 +268,12 @@ fun run_sync(rest)
             eprint("bridge: cannot write dest: {p}")
         eprint("bridge: sync did not finish; last-sync record was not updated")
         os.exit(3)
-    if record_problem != ""
-        eprint("bridge: synced, but the last-sync record could not be written: {record_problem}")
+    if record_status.problem != ""
+        if record_status.uncertain
+            eprint("bridge: synced, but the last-sync " + record_status.problem)
+            eprint("bridge: the next sync will read whichever complete record is present")
+            os.exit(3)
+        eprint("bridge: synced, but the last-sync record could not be written: " + record_status.problem)
         if last.status == "ok"
             eprint("bridge: the previous record was kept, so the next sync classifies against the older baseline")
         else

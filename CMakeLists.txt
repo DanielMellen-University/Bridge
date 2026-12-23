@@ -55,15 +55,28 @@ relic_add_program(bridge_last_sync tests/last_sync.relic
   DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/record.relic"
           "${CMAKE_CURRENT_SOURCE_DIR}/src/scan.relic"
           "${CMAKE_CURRENT_SOURCE_DIR}/src/ignore.relic"
-          "${CMAKE_CURRENT_SOURCE_DIR}/src/permissions.relic")
+          "${CMAKE_CURRENT_SOURCE_DIR}/src/permissions.relic"
+          "${CMAKE_CURRENT_SOURCE_DIR}/src/atomic.relic")
 
 add_test(NAME bridge_last_sync
   COMMAND ${CMAKE_COMMAND} -E env RELIC_LEAK_CHECK=1 $<TARGET_FILE:bridge_last_sync>)
 
-# Redirect lookup only in the two selected generated Bridge programs.
+set(BRIDGE_ATOMIC_FILES src/atomic_path.c)
+if(BRIDGE_POSIX_MODES_AVAILABLE)
+  list(APPEND BRIDGE_ATOMIC_FILES src/atomic_stage.c src/atomic_posix.c)
+elseif(WIN32)
+  list(APPEND BRIDGE_ATOMIC_FILES src/atomic_win.c)
+else()
+  list(APPEND BRIDGE_ATOMIC_FILES src/atomic_stub.c)
+endif()
+
+# Redirect lookup only in the selected generated Bridge programs.
 # The Relic dependency itself retains all its original symbols.
 function(bridge_use_permission_host target)
-  target_sources(${target} PRIVATE src/permissions_host.c)
+  target_sources(${target} PRIVATE src/permissions_host.c src/atomic_bindings.c ${BRIDGE_ATOMIC_FILES})
+  if(WIN32)
+    target_link_libraries(${target} PRIVATE advapi32)
+  endif()
   target_compile_definitions(${target} PRIVATE rl_builtin=bridge_builtin)
   if(BRIDGE_POSIX_MODES_AVAILABLE)
     target_compile_definitions(${target} PRIVATE BRIDGE_POSIX_MODES=1)
@@ -79,7 +92,8 @@ relic_add_program(bridge_permissions_native tests/permissions_native.relic
           "${CMAKE_CURRENT_SOURCE_DIR}/src/compare.relic"
           "${CMAKE_CURRENT_SOURCE_DIR}/src/report.relic"
           "${CMAKE_CURRENT_SOURCE_DIR}/src/plan.relic"
-          "${CMAKE_CURRENT_SOURCE_DIR}/src/apply.relic")
+          "${CMAKE_CURRENT_SOURCE_DIR}/src/apply.relic"
+          "${CMAKE_CURRENT_SOURCE_DIR}/src/atomic.relic")
 bridge_use_permission_host(bridge_permissions_native)
 target_compile_definitions(bridge_permissions_native PRIVATE BRIDGE_TEST_MODE_DENIAL=1)
 set(bridge_permissions_platform unsupported)
@@ -91,3 +105,52 @@ add_test(NAME bridge_permissions_native
     -DPLATFORM=${bridge_permissions_platform}
     -DTMP=${CMAKE_CURRENT_BINARY_DIR}/permission-native
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/permissions_native.cmake)
+
+add_executable(bridge_atomic_path tests/atomic_path.c src/atomic_path.c)
+target_include_directories(bridge_atomic_path PRIVATE src)
+add_test(NAME bridge_atomic_path COMMAND bridge_atomic_path)
+
+if(BRIDGE_POSIX_MODES_AVAILABLE)
+  add_executable(bridge_atomic_stage tests/atomic_stage.c src/atomic_stage.c src/atomic_path.c)
+  target_include_directories(bridge_atomic_stage PRIVATE src)
+  target_compile_definitions(bridge_atomic_stage PRIVATE BRIDGE_POSIX_MODES=1)
+  add_test(NAME bridge_atomic_stage COMMAND bridge_atomic_stage)
+endif()
+
+if(BRIDGE_POSIX_MODES_AVAILABLE OR WIN32)
+  add_executable(bridge_atomic_file tests/atomic_file.c ${BRIDGE_ATOMIC_FILES})
+  target_include_directories(bridge_atomic_file PRIVATE src)
+  if(BRIDGE_POSIX_MODES_AVAILABLE)
+    target_compile_definitions(bridge_atomic_file PRIVATE BRIDGE_POSIX_MODES=1)
+  else()
+    target_link_libraries(bridge_atomic_file PRIVATE advapi32)
+  endif()
+  add_test(NAME bridge_atomic_file
+    COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge_atomic_file>
+      -DTMP=${CMAKE_CURRENT_BINARY_DIR}/atomic-file
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/atomic_file.cmake)
+endif()
+
+if(BRIDGE_POSIX_MODES_AVAILABLE OR WIN32)
+  # This separately linked fixture shares the actual CLI and can stop
+  # immediately at known write points. The shipped executable cannot.
+  relic_add_program(bridge_interrupt_fixture src/main.relic)
+  bridge_use_permission_host(bridge_interrupt_fixture)
+  target_compile_definitions(bridge_interrupt_fixture PRIVATE BRIDGE_TEST_ATOMIC_ABORT=1)
+  add_test(NAME bridge_atomic_interrupt
+    COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge>
+      -DINTERRUPT=$<TARGET_FILE:bridge_interrupt_fixture>
+      -DTMP=${CMAKE_CURRENT_BINARY_DIR}/atomic-interrupt
+      -DPOSIX_MODES=${BRIDGE_POSIX_MODES_AVAILABLE}
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/atomic_interrupt.cmake)
+endif()
+
+if(WIN32)
+  add_executable(bridge_atomic_windows_security tests/atomic_security_win.c ${BRIDGE_ATOMIC_FILES})
+  target_include_directories(bridge_atomic_windows_security PRIVATE src)
+  target_link_libraries(bridge_atomic_windows_security PRIVATE advapi32)
+  add_test(NAME bridge_atomic_windows_security
+    COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge_atomic_windows_security>
+      -DTMP=${CMAKE_CURRENT_BINARY_DIR}/atomic-windows-security
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/atomic_file.cmake)
+endif()

@@ -1,0 +1,90 @@
+#include "relic.h"
+#include "atomic_write.h"
+#include <string.h>
+#if defined(BRIDGE_TEST_ATOMIC_ABORT)
+#include <stdlib.h>
+#endif
+
+static const rl_list *arguments(rl_value args, size_t count) {
+    const rl_list *list;
+    if (args.k != RL_LIST) return NULL;
+    list = (const rl_list *)args.u.o;
+    return list->n == count ? list : NULL;
+}
+
+static const char *path(rl_value value) {
+    const rl_str *text;
+    if (value.k != RL_STR) return NULL;
+    text = (const rl_str *)value.u.o;
+    return text->len && !memchr(text->data, 0, text->len) ? text->data : NULL;
+}
+
+int bridge_atomic_host_mkdir(rl_ctx *cx, rl_value args, rl_value *out) {
+    const rl_list *list = arguments(args, 2);
+    const char *root, *relative;
+    if (!list || !(root = path(list->items[0])) || !(relative = path(list->items[1])))
+        return rl_fail(cx, "atomic directory creation expects root and relative path");
+    if (bridge_atomic_mkdir(root, relative) != 0)
+        return rl_fail(cx, "cannot safely create destination folder");
+    *out = rl_none();
+    return RL_OK;
+}
+
+#if defined(BRIDGE_TEST_ATOMIC_ABORT)
+/* Only the standalone CTest fixture can stop itself at this hook. */
+static int confirm_publish_directory(void *cookie) {
+    const char *selected = getenv("BRIDGE_TEST_DURABILITY_UNCERTAIN");
+    const char *scope = *(const int *)cookie ? "record" : "data";
+    return !selected || strcmp(selected, scope) != 0;
+}
+
+static void stop_at_phase(const char *phase, void *cookie) {
+    const char *selected = getenv("BRIDGE_TEST_INTERRUPT");
+    const char *scope = *(const int *)cookie ? "record-" : "data-";
+    const size_t len = strlen(scope);
+    if (selected && strncmp(selected, scope, len) == 0 && strcmp(selected + len, phase) == 0)
+        _Exit(97);
+}
+#endif
+
+int bridge_atomic_host_write(rl_ctx *cx, rl_value args, rl_value *out) {
+    const rl_list *list = arguments(args, 6);
+    const char *root, *relative;
+    const rl_str *bytes;
+    struct bridge_write_options options = {-1, 0, NULL, NULL, NULL};
+    int result;
+    const char *label;
+    if (!list || !(root = path(list->items[0])) || !(relative = path(list->items[1])) ||
+        list->items[2].k != RL_STR || list->items[3].k != RL_INT ||
+        list->items[3].u.i < -1 || list->items[3].u.i > 0777 ||
+        list->items[4].k != RL_BOOL || list->items[5].k != RL_BOOL)
+        return rl_fail(cx, "atomic write expects root, relative path, bytes, ordinary mode and flags");
+    bytes = (const rl_str *)list->items[2].u.o;
+    options.mode = (int)list->items[3].u.i;
+    options.fresh = list->items[4].u.b;
+#if defined(BRIDGE_TEST_ATOMIC_ABORT)
+    int is_record = list->items[5].u.b;
+    options.checkpoint = stop_at_phase;
+    options.cookie = &is_record;
+    options.confirm_directory = confirm_publish_directory;
+#endif
+    result = bridge_atomic_write(root, relative, bytes->data, bytes->len, &options);
+    if (result == BRIDGE_WRITE_OK) label = "ok";
+    else if (result == BRIDGE_WRITE_DURABILITY_UNKNOWN) label = "published-uncertain";
+    else if (result == BRIDGE_WRITE_METADATA) label = "unsupported-metadata";
+    else return rl_fail(cx, "cannot safely publish destination bytes");
+    *out = rl_str_new(label, strlen(label));
+    return RL_OK;
+}
+
+int bridge_atomic_host_kind(rl_ctx *cx, rl_value args, rl_value *out) {
+    const rl_list *list = arguments(args, 2);
+    const char *root, *relative;
+    static const char *const kinds[] = {"unsafe", "missing", "file", "dir"};
+    const char *name;
+    if (!list || !(root = path(list->items[0])) || !(relative = path(list->items[1])))
+        return rl_fail(cx, "atomic path inspection expects root and relative path");
+    name = kinds[bridge_atomic_kind(root, relative) + 1];
+    *out = rl_str_new(name, strlen(name));
+    return RL_OK;
+}

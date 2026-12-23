@@ -2,7 +2,7 @@
 
 ## Goal
 
-Bridge keeps two folders the same. It copies changes one way now and records each sync, so it can tell which side changed or deleted a path. Later it will copy both ways, keep both copies on a conflict, move deleted files to a trash folder, survive an interrupted run, log each sync and undo the last one. This note covers what `scan` and one-way `sync` do now and the choices that later steps build on.
+Bridge keeps two folders the same. It copies changes one way now and records each sync, so it can tell which side changed or deleted a path. Later it will copy both ways, keep both copies on a conflict, move deleted files to a trash folder, log each sync and undo the last one. This note covers what `scan` and one-way `sync` do now and the choices that later steps build on.
 
 ## Layout
 
@@ -66,18 +66,13 @@ or execution; a mode-only action does not rewrite the file.
 The Bridge-local C binding uses the pinned Relic ABI without changing Relic.
 On POSIX, descriptor-relative leaf and parent operations avoid symlink
 traversal during mode-aware listing, inspection, reads, writes, and mode
-updates. New files are created exclusively before applying their source mode.
-Existing files are checked as regular single-link inodes with no special bits
-before a content or mode write, and mode changes require ownership. A copy
-holds the checked destination descriptor. If the desired mode differs, a
-restrictive or unchanged mode is checked before truncating any old bytes.
-Any widening waits until the complete replacement bytes are written, and
-the resulting mode is verified on the same descriptor. A denied check
-before truncation preserves the old data; a later error can leave a
-partial sync or less access, so this is not an atomic replacement.
-Ordinary sync uses its original content-only functions. Other
-platforms report a capability skip; no metadata is inferred from a mask or
-from a filename.
+updates. A mode-only action checks and adjusts a regular single-link descriptor and
+does not replace the bytes. Both content-only and permission-aware writes
+use the native atomic pipeline. For an update, preflight checks the old
+file without truncating it; the complete staged file receives the selected
+ordinary mode before publication. A failure before the rename does not
+alter the old inode or its mode. Windows does not infer POSIX rwx bits
+and keeps using content-only writes if the destination security matches.
 
 ## Comparing
 
@@ -129,11 +124,34 @@ The plan is built from the comparison rows, in path order:
 
 Path order puts a folder before anything inside it, so `mkdir` runs before the files that go in it.
 
-Before anything is written, sync stops if there is a conflict (exit 1, nothing copied) or if a source file the plan copies cannot be read (exit 3). Then a missing DEST is created, and each action is applied. A copy reads the source file whole and writes it whole, so binary files and line endings are kept. An action that fails is recorded and the rest still run; if any failed, sync lists them and exits 3.
+Before anything is written, sync stops if there is a conflict (exit 1, nothing copied) or if a source file the plan copies cannot be read (exit 3). Then a missing DEST is created, and each action is applied. A copy reads the source file whole and stages its exact bytes, including binary data and line endings. An action that fails is recorded and the rest still run; if any failed, sync lists them and exits 3.
 
 The output lists every planned action, then a summary with the number of files copied, files updated and folders created, or `nothing to copy`. If some writes failed, the listed actions are the planned ones, and the failures are on standard error.
 
-One-way sync does not delete anything in DEST and does not yet write copied files to a temporary file first, so an interrupted copy can leave a partial file. Safe writes are planned for a later step. The last-sync record below is the exception: it is written through a temporary file and a rename.
+One-way sync does not delete user files in DEST. Each write allocates an
+exclusive sibling staging name, writes a private payload, checks the
+length and applicable access controls, flushes the file and publishes it
+with a same-volume rename. POSIX uses no-follow descriptor walks, a real
+no-replace rename for new names, and checks the old regular inode before
+replacement. Linux copies and verifies supported user attributes and
+refuses other differing extended metadata. Windows locks no-reparse
+ancestors, keeps the in-progress file under a protected owner-only DACL, and
+uses the existing file or an empty normally created sibling as the final ACL
+reference. It verifies owner, group and effective DACL after applying that
+policy to the flushed complete payload, refuses unsupported attributes and
+additional NTFS streams or extended attributes, and renames by handle.
+Neither backend falls back to
+copy-and-delete, truncation, or temporary widening of old bytes.
+
+The staging namespace is `.bridge-stage-` plus 16 hex digits at any depth.
+Allocation retries collisions without opening or removing existing stages;
+normal completion removes only its own scratch. POSIX uses a private staging
+directory; Windows uses owner-only sibling payload files. An abruptly terminated
+process may leave its stage. The scanner ignores these names, so ordinary
+retry replans from actual old or fully replaced paths; it never needs a
+partially completed journal. Success is per file, not a multi-file atomic
+transaction or crash-durability guarantee. Writes assume a single sync
+writer and no unrelated filesystem edits during the command.
 
 ## Last-sync record
 
@@ -168,9 +186,18 @@ Sync wiring: the record is loaded after both scans and before comparing, so a da
 
 Apply behavior is unchanged one-way source-wins, which is the scope boundary for this step. A source deletion is reported and the dest copy is left alone; a dest deletion is reported as a deletion, not a new file, and restored from the source; a dest edit is reported as `changed-right` or `changed-both` and overwritten. Two-way sync, conflict copies and trash are the later steps that act on the labels instead.
 
-The record is written only after a clean apply: conflicts, unreadable paths and failed writes leave the old record untouched and say so, so the next sync still classifies against the last successful baseline. Writing goes through `.bridge/last-sync.txt.tmp` renamed over the record, so an interruption leaves the old record or the new one. An unchanged record is not rewritten, so a read-only dest with nothing to copy still succeeds. If the copies land but the record cannot be written, sync reports the copies, exits 3, and says whether the previous record was kept or the next sync will be a first sync. Preview never writes the record or its folder.
+The record is written only after a clean apply and a fresh completed-tree
+check. Conflicts, unreadable paths and failed writes leave the old baseline
+untouched. The same atomic writer stages and replaces the record as the last
+operation, and does not reuse the older fixed temporary filename. An
+unchanged record is not rewritten, so a read-only dest with nothing to copy
+still succeeds. If the copies land but the record cannot be published, sync
+exits 3 and the next run can rebuild the baseline without retransferring
+unchanged data. If publication happened but its durability check failed,
+the diagnostic says that the installed record may remain. Preview never
+stages a file or writes the record.
 
-A missing record is a first sync: the output says so, because without a baseline a deletion looks like a file that was never there, and the sync writes the record at the end. There are no labels on a first sync. Ignore rules apply to the record as they do to the scans, and mode bits are not recorded; the opt-in permission comparison stays a scan-time check. In permission mode the state folder and record are handled without following links, a fresh record gets mode 0644, and a linked record or state folder is reported as damaged.
+A missing record is a first sync: the output says so, because without a baseline a deletion looks like a file that was never there, and the sync writes the record at the end. There are no labels on a first sync. Ignore rules apply to the record as they do to the scans, and mode bits are not recorded; the opt-in permission comparison stays a scan-time check. The state paths are inspected without following links on every sync, and a linked state folder or record is reported as damaged. A fresh permission-aware record gets mode 0644.
 
 ## Relic limits that shape later steps
 

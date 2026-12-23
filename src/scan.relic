@@ -20,6 +20,20 @@ fun join(root, rel)
         return root + rel
     return root + "/" + rel
 
+# Private per-file staging directories use a fixed, reserved basename.
+# An interrupted process can leave one behind at any directory depth.
+fun staging_name(name)
+    let lower = strings.lower(name)
+    let prefix = ".bridge-stage-"
+    if not strings.starts_with(lower, prefix) or len(lower) != len(prefix) + 16
+        return false
+    let i = len(prefix)
+    while i < len(lower)
+        if not strings.contains("0123456789abcdef", lower[i])
+            return false
+        i = i + 1
+    return true
+
 # Check that root can be scanned. Returns "" when it can, else a message.
 fun root_problem(root, side, with_modes = false)
     if with_modes
@@ -70,6 +84,8 @@ fun walk(root, rel, entries, errors, rules, with_modes)
         # filesystem they are the same folder. A nested folder with
         # that name is ordinary user data.
         if rel == "" and strings.lower(name) == ".bridge"
+            next
+        if staging_name(name)
             next
         if ignore.matches(rules, child_rel)
             next

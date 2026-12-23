@@ -14,8 +14,8 @@ fun set_mode(path, value) = host_call("bridge_permissions_set", [path, value])
 # file descriptors rather than reopening a checked path with a plain read.
 fun read(path) = host_call("bridge_permissions_read", [path])
 
-# New files use an exclusive create; updates verify a regular descriptor
-# before truncating. Byte writes and mode changes use that same file.
+# Retained for the isolated legacy native permission fixture. The shipped
+# bridge host does not expose direct payload writes; sync uses atomic.write.
 fun write(path, bytes, value, fresh) = host_call("bridge_permissions_write", [path, bytes, value, fresh])
 
 # No-follow directory enumeration for permission-aware tree walks.

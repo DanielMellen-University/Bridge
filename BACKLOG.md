@@ -8,7 +8,7 @@
 6. Conflicts keep both copies, with names showing which side each came from.
 7. Deletions move to a trash folder instead of being removed outright.
 8. Ignore rules for files and folders (done, #4).
-9. Interrupted syncs are safe to resume and never leave half-written files.
+9. Interrupted syncs stage each file and publish completed data and baselines atomically (done, #7).
 10. Sync ordinary file permissions where supported with an opt-in flag. Done.
 11. Log of every sync that can be reviewed later.
 12. Undo command that reverses the last sync.

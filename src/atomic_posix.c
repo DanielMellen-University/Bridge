@@ -1,0 +1,307 @@
+#if defined(__linux__)
+#define _GNU_SOURCE
+#elif defined(__APPLE__)
+#define _DARWIN_C_SOURCE
+#else
+#define _POSIX_C_SOURCE 200809L
+#endif
+#include "atomic_write.h"
+#include "atomic_stage.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+#if defined(__linux__)
+#include <sys/syscall.h>
+#include <sys/xattr.h>
+#elif defined(__APPLE__)
+#include <sys/acl.h>
+#include <sys/xattr.h>
+#endif
+
+static const int dir_flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
+
+static int descend(int fd, char *parts) {
+    char *save = NULL;
+    for (char *part = strtok_r(parts, "/", &save); part; part = strtok_r(NULL, "/", &save)) {
+        int child = openat(fd, part, dir_flags);
+        close(fd);
+        if (child < 0) return -1;
+        fd = child;
+    }
+    return fd;
+}
+
+static int open_root(const char *root) {
+    char *copy = strdup(root);
+    int start, result;
+    if (!copy) return -1;
+    start = open(root[0] == '/' ? "/" : ".", dir_flags);
+    result = start < 0 ? -1 : descend(start, copy);
+    free(copy);
+    return result;
+}
+
+static int target_parent(const char *root, char *relative, const char **leaf) {
+    char *slash = strrchr(relative, '/');
+    int root_fd = open_root(root);
+    if (root_fd < 0) return -1;
+    if (!slash) {
+        *leaf = relative;
+        return root_fd;
+    }
+    *slash = '\0';
+    *leaf = slash + 1;
+    return descend(root_fd, relative);
+}
+
+int bridge_atomic_kind(const char *root, const char *relative) {
+    const char *leaf = NULL;
+    struct stat st;
+    char *copy;
+    int parent, result = -1;
+    if (!root[0] || !bridge_atomic_relative(relative, 0)) return -1;
+    copy = strdup(relative);
+    if (!copy) return -1;
+    parent = target_parent(root, copy, &leaf);
+    if (parent >= 0) {
+        if (fstatat(parent, leaf, &st, AT_SYMLINK_NOFOLLOW) == 0) {
+            if (S_ISREG(st.st_mode)) result = 1;
+            else if (S_ISDIR(st.st_mode)) result = 2;
+        } else if (errno == ENOENT) result = 0;
+        close(parent);
+    }
+    free(copy);
+    return result;
+}
+
+int bridge_atomic_mkdir(const char *root, const char *relative) {
+    const char *leaf = NULL;
+    char *copy;
+    int parent, result = -1;
+    if (!root[0] || !bridge_atomic_relative(relative, 0)) return -1;
+    copy = strdup(relative);
+    if (!copy) return -1;
+    parent = target_parent(root, copy, &leaf);
+    if (parent >= 0) {
+        result = mkdirat(parent, leaf, 0777);
+        close(parent);
+    }
+    free(copy);
+    return result;
+}
+
+static int plain_file(const struct stat *st) {
+    return S_ISREG(st->st_mode) && st->st_nlink == 1 && (st->st_mode & 07000) == 0;
+}
+
+static int same_file(const struct stat *prior, const struct stat *current) {
+    return plain_file(current) && prior->st_dev == current->st_dev && prior->st_ino == current->st_ino &&
+           prior->st_mode == current->st_mode && prior->st_size == current->st_size &&
+           prior->st_uid == current->st_uid && prior->st_gid == current->st_gid &&
+           prior->st_ctime == current->st_ctime && prior->st_mtime == current->st_mtime;
+}
+
+static int protected_acl(int fd) {
+#if defined(__linux__)
+    /* Replacing an inode cannot silently turn an extended ACL into rwx. */
+    if (fgetxattr(fd, "system.posix_acl_access", NULL, 0) >= 0) return 1;
+    return errno != ENODATA && errno != ENOTSUP;
+#elif defined(__APPLE__)
+    /* Darwin ACLs are distinct from its extended attribute list.
+     * Even an allocated empty ACL may carry flags we do not preserve. */
+    acl_t acl = acl_get_fd_np(fd, ACL_TYPE_EXTENDED);
+    if (acl) {
+        acl_free(acl);
+        return 1;
+    }
+    return errno != ENOENT;
+#else
+    (void)fd;
+    return 1;
+#endif
+}
+
+#if defined(__linux__)
+#define ATTRIBUTE_LIMIT 65536
+
+static int compare_attribute(int original, int stage, const char *name) {
+    unsigned char *before = NULL, *after = NULL;
+    ssize_t size = fgetxattr(original, name, NULL, 0), verified;
+    int okay = -1;
+    if (size < 0 || size > ATTRIBUTE_LIMIT) return -1;
+    before = malloc(size ? (size_t)size : 1);
+    after = malloc(size ? (size_t)size : 1);
+    if (!before || !after || fgetxattr(original, name, before, (size_t)size) != size) goto done;
+    if (strncmp(name, "user.", 5) == 0 && fsetxattr(stage, name, before, (size_t)size, 0) != 0)
+        goto done;
+    verified = fgetxattr(stage, name, after, (size_t)size);
+    if (verified == size && memcmp(before, after, (size_t)size) == 0) okay = 0;
+done:
+    free(before);
+    free(after);
+    return okay;
+}
+
+static ssize_t attributes(int fd, char *names) {
+    const ssize_t size = flistxattr(fd, names, ATTRIBUTE_LIMIT);
+    return size < 0 && errno == ENOTSUP ? 0 : size;
+}
+
+static int preserve_attributes(int original, int stage) {
+    char *names = malloc(ATTRIBUTE_LIMIT);
+    ssize_t old_count, new_count;
+    int okay = -1;
+    if (!names) return -1;
+    old_count = attributes(original, names);
+    if (old_count < 0 || old_count > ATTRIBUTE_LIMIT) goto done;
+    for (ssize_t at = 0; at < old_count;) {
+        size_t length = strnlen(names + at, (size_t)(old_count - at));
+        if (!length || length == (size_t)(old_count - at) ||
+            compare_attribute(original, stage, names + at) != 0) goto done;
+        at += (ssize_t)length + 1;
+    }
+    new_count = attributes(stage, names);
+    if (new_count != old_count) goto done;
+    okay = 0;
+done:
+    free(names);
+    return okay;
+}
+#elif defined(__APPLE__)
+static int preserve_attributes(int original, int stage) {
+    /* Preserve ordinary bits only when neither inode has extended metadata. */
+    return flistxattr(original, NULL, 0, 0) == 0 && flistxattr(stage, NULL, 0, 0) == 0 ? 0 : -1;
+}
+#else
+static int preserve_attributes(int original, int stage) {
+    (void)original;
+    (void)stage;
+    return -1;
+}
+#endif
+
+static int check_update(int parent, const char *leaf, struct stat *prior, int *opened) {
+    struct stat found;
+    int fd;
+    *opened = -1;
+    if (fstatat(parent, leaf, prior, AT_SYMLINK_NOFOLLOW) != 0 || !plain_file(prior) ||
+        prior->st_uid != geteuid()) return BRIDGE_WRITE_ERROR;
+    /* Test the same existing write authority as ordinary writes, without truncating. */
+    fd = openat(parent, leaf, O_WRONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) return BRIDGE_WRITE_ERROR;
+    if (fstat(fd, &found) != 0 || !same_file(prior, &found)) {
+        close(fd);
+        return BRIDGE_WRITE_ERROR;
+    }
+    if (protected_acl(fd)) {
+        close(fd);
+        return BRIDGE_WRITE_METADATA;
+    }
+    *opened = fd;
+    return BRIDGE_WRITE_OK;
+}
+
+static void checkpoint(const struct bridge_write_options *opts, const char *phase) {
+    if (opts->checkpoint) opts->checkpoint(phase, opts->cookie);
+}
+
+static uint64_t nonce(void) {
+    static uint64_t counter;
+    struct timespec now = {0, 0};
+    (void)clock_gettime(CLOCK_REALTIME, &now);
+    return ((uint64_t)now.tv_sec << 32) ^ (uint64_t)now.tv_nsec ^
+           ((uint64_t)(unsigned)getpid() << 16) ^ ++counter;
+}
+
+static int publish(int stage, int parent, const char *leaf, int fresh) {
+    if (!fresh) return renameat(stage, "payload", parent, leaf);
+#if defined(__linux__) && defined(SYS_renameat2)
+    return (int)syscall(SYS_renameat2, stage, "payload", parent, leaf, 1u /* Linux RENAME_NOREPLACE ABI */);
+#elif defined(__APPLE__) && defined(RENAME_EXCL)
+    return renameatx_np(stage, "payload", parent, leaf, RENAME_EXCL);
+#else
+    /* An exclusive hard-link then unlink leaves a multiply-linked target if
+     * terminated in between. Do not implement that fallback. */
+    return -1;
+#endif
+}
+
+int bridge_atomic_write(const char *root, const char *relative, const char *bytes,
+                        size_t length, const struct bridge_write_options *opts) {
+    char *copy;
+    const char *leaf = NULL;
+    unsigned long long verified;
+    int parent, file = -1, old = -1, result = BRIDGE_WRITE_ERROR;
+    struct bridge_stage stage;
+    struct stat prior, current;
+    mode_t wanted = 0;
+    size_t at = 0;
+    if (!root[0] || !bridge_atomic_relative(relative, 0) || opts->mode < -1 || opts->mode > 0777) return -1;
+    copy = strdup(relative);
+    if (!copy) return -1;
+    parent = target_parent(root, copy, &leaf);
+    if (parent < 0) goto free_copy;
+    if (!opts->fresh) {
+        result = check_update(parent, leaf, &prior, &old);
+        if (result != BRIDGE_WRITE_OK) goto close_parent;
+        result = BRIDGE_WRITE_ERROR;
+    }
+    if (opts->fresh &&
+        (fstatat(parent, leaf, &current, AT_SYMLINK_NOFOLLOW) == 0 || errno != ENOENT)) goto close_parent;
+    if (bridge_stage_open(parent, nonce(), &stage) != 0) goto close_parent;
+    checkpoint(opts, "staged");
+    file = openat(stage.fd, "payload", O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
+                  opts->fresh && opts->mode < 0 ? 0666 : 0600);
+    if (file < 0) goto clear_stage;
+    while (at < length) {
+        const size_t n = length - at > 65536 ? 65536 : length - at;
+        const ssize_t wrote = write(file, bytes + at, n);
+        if (wrote < 0 && errno == EINTR) continue;
+        if (wrote <= 0) goto clear_stage;
+        at += (size_t)wrote;
+        checkpoint(opts, "writing");
+    }
+    if (fstat(file, &current) != 0 || !plain_file(&current) || current.st_size < 0) goto clear_stage;
+    verified = (unsigned long long)current.st_size;
+    if (verified != length || (!opts->fresh &&
+                (prior.st_uid != current.st_uid || prior.st_gid != current.st_gid))) goto clear_stage;
+    if (!opts->fresh || opts->mode >= 0) {
+        wanted = opts->mode < 0 ? prior.st_mode & 0777 : (mode_t)opts->mode;
+        if (fchmod(file, wanted) != 0 || fstat(file, &current) != 0 ||
+            !plain_file(&current) || (current.st_mode & 0777) != wanted) goto clear_stage;
+    }
+    if (protected_acl(file) || (old >= 0 && preserve_attributes(old, file) != 0)) {
+        result = BRIDGE_WRITE_METADATA;
+        goto clear_stage;
+    }
+    if (fsync(file) != 0) goto clear_stage;
+    if (close(file) != 0) {
+        file = -1;
+        goto clear_stage;
+    }
+    file = -1;
+    checkpoint(opts, "before-rename");
+    if (!opts->fresh &&
+        (fstatat(parent, leaf, &current, AT_SYMLINK_NOFOLLOW) != 0 ||
+         !same_file(&prior, &current))) goto clear_stage;
+    if (publish(stage.fd, parent, leaf, opts->fresh) != 0) goto clear_stage;
+    checkpoint(opts, "after-rename");
+    if ((opts->confirm_directory && !opts->confirm_directory(opts->cookie)) || fsync(parent) != 0)
+        result = BRIDGE_WRITE_DURABILITY_UNKNOWN;
+    else
+        result = BRIDGE_WRITE_OK;
+clear_stage:
+    if (file >= 0) (void)close(file);
+    bridge_stage_close(parent, &stage);
+close_parent:
+    if (old >= 0) (void)close(old);
+    (void)close(parent);
+free_copy:
+    free(copy);
+    return result;
+}
