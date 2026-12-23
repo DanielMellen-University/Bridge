@@ -69,3 +69,17 @@ expect("dot-dot path is a problem", record.decode(sealed("bridge-last-sync 1\nd\
 expect("reserved path is a problem", record.decode(sealed("bridge-last-sync 1\nd\td\t.bridge/x\n")).problem != "", true)
 expect("bad state in a line is a problem", record.decode(sealed("bridge-last-sync 1\nq\td\ta\n")).problem != "", true)
 expect("extra field is a problem", record.decode(sealed("bridge-last-sync 1\nd\td\ta\tb\n")).problem != "", true)
+
+let file_a = record.file_state(3, "aaaaaaaa")
+let file_b = record.file_state(3, "bbbbbbbb")
+let both_a = {path: "x", left: file_a, right: file_a}
+expect("unchanged path", record.classify(both_a, file_a, file_a), "unchanged")
+expect("known one-sided path is unchanged", record.classify({path: "x", left: record.absent_state(), right: file_a}, record.absent_state(), file_a), "unchanged")
+expect("changed on the left", record.classify(both_a, file_b, file_a), "changed-left")
+expect("changed on the right", record.classify(both_a, file_a, file_b), "changed-right")
+expect("new on the left", record.classify(none, file_a, record.absent_state()), "new-left")
+expect("new on the right", record.classify(none, record.absent_state(), file_a), "new-right")
+expect("deleted on the left", record.classify(both_a, record.absent_state(), file_a), "deleted-left")
+expect("deleted on the right", record.classify(both_a, file_a, record.absent_state()), "deleted-right")
+expect("kind change counts as changed", record.classify(both_a, record.dir_state(), file_a), "changed-left")
+expect("changed on both sides", record.classify(both_a, file_b, record.file_state(4, "cccccccc")), "changed-both")

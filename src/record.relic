@@ -257,3 +257,39 @@ fun decode(text)
         entries[path] = {path: path, left: left.state, right: right.state}
         i = i + 1
     return {entries: entries, problem: ""}
+
+# Classify one path against its recorded entry (none when the path
+# was not in the record). left and right are the current states.
+# Labels:
+#   "unchanged"     neither side moved since the record, including a
+#                   path known to exist on only one side
+#   "new-left"      appeared on the left since the record
+#   "new-right"     appeared on the right since the record
+#   "changed-left"  only the left state differs from the record
+#   "changed-right" only the right state differs from the record
+#   "deleted-left"  was on the left, is gone, right side unmoved
+#   "deleted-right" was on the right, is gone, left side unmoved
+#   "changed-both"  both sides differ from the record
+fun classify(recorded, left, right)
+    let was_left = absent_state()
+    let was_right = absent_state()
+    if recorded != none
+        was_left = recorded.left
+        was_right = recorded.right
+    let left_moved = not equal_state(left, was_left)
+    let right_moved = not equal_state(right, was_right)
+    if not left_moved and not right_moved
+        return "unchanged"
+    if left_moved and not right_moved
+        if left.kind == "absent"
+            return "deleted-left"
+        if was_left.kind == "absent"
+            return "new-left"
+        return "changed-left"
+    if right_moved and not left_moved
+        if right.kind == "absent"
+            return "deleted-right"
+        if was_right.kind == "absent"
+            return "new-right"
+        return "changed-right"
+    return "changed-both"
