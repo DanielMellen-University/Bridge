@@ -61,7 +61,7 @@ relic_add_program(bridge_last_sync tests/last_sync.relic
 add_test(NAME bridge_last_sync
   COMMAND ${CMAKE_COMMAND} -E env RELIC_LEAK_CHECK=1 $<TARGET_FILE:bridge_last_sync>)
 
-set(BRIDGE_ATOMIC_FILES src/atomic_path.c src/conflict_vault.c src/trash_native.c src/log_name.c src/log_append.c src/log_record.c src/log_codec.c)
+set(BRIDGE_ATOMIC_FILES src/atomic_path.c src/conflict_vault.c src/trash_native.c src/undo_native.c src/log_name.c src/log_append.c src/log_record.c src/log_codec.c)
 if(BRIDGE_POSIX_MODES_AVAILABLE)
   list(APPEND BRIDGE_ATOMIC_FILES src/atomic_stage.c src/atomic_posix.c)
 elseif(WIN32)

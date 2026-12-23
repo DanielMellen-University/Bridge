@@ -472,6 +472,12 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
     if (!root[0] || !bridge_atomic_relative(relative, 0) || opts->mode < -1 || opts->mode > 0777) return -1;
     const int conflict = opts->owner_private == BRIDGE_CONFLICT_PRIVATE_WRITE;
     const int trash = opts->owner_private == BRIDGE_TRASH_PRIVATE_WRITE;
+    const int undo = opts->owner_private == BRIDGE_UNDO_PRIVATE_WRITE;
+    if (undo) {
+        const int target_kind = bridge_undo_path_kind(relative);
+        if (opts->mode != 0600 || !target_kind || (!opts->fresh && (target_kind != BRIDGE_UNDO_POINTER || !opts->expected)))
+            return BRIDGE_WRITE_ERROR;
+    }
     if (conflict && (!opts->fresh || opts->expected || opts->mode != 0600 ||
                      !bridge_conflict_path_ok(relative))) return BRIDGE_WRITE_ERROR;
     if (trash && (!opts->fresh || opts->expected || opts->mode != 0600 ||
@@ -480,7 +486,7 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
     if (!copy) return -1;
     parent = target_parent(root, copy, &leaf);
     if (parent < 0) goto free_copy;
-    if ((conflict || trash) && !private_vault_directory(parent)) {
+    if ((conflict || trash || undo) && !private_vault_directory(parent)) {
         result = BRIDGE_WRITE_METADATA;
         goto close_parent;
     }
