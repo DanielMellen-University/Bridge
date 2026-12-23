@@ -2,6 +2,7 @@
 #include "atomic_write.h"
 #include "undo_native.h"
 #include "two_way_native.h"
+#include "trash_recovery.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -74,4 +75,49 @@ int bridge_undo_host_write(rl_ctx *cx, rl_value args, rl_value *out) {
     if (result == BRIDGE_WRITE_DURABILITY_UNKNOWN) return label(out, "published-uncertain");
     if (result == BRIDGE_WRITE_CHANGED) return label(out, "changed");
     return rl_fail(cx, "could not publish protected undo history without overwrite");
+}
+
+struct baseline_escrow {
+    const char *root, *baseline, *escrow, *expected;
+    size_t length;
+};
+
+static int check_escrow(void *cookie) {
+    const struct baseline_escrow *state = cookie;
+    char *contents;
+    size_t length;
+    if (bridge_undo_private(state->root, 0) != 1 ||
+        bridge_tw_read(state->root, state->escrow, 1, &contents, &length) != 0) return 0;
+    const int same = length == state->length && !memcmp(contents, state->expected, length);
+    free(contents);
+    return same;
+}
+
+static int retire_exact_baseline(void *cookie) {
+    struct baseline_escrow *state = cookie;
+    return bridge_tw_remove_checked(state->root, state->baseline, state->expected, state->length, check_escrow, state);
+}
+
+/* A first saved sync may have created its record. Retiring that
+ * metadata needs the exact escrowed post-record, never an arbitrary path. */
+int bridge_undo_host_retire_baseline(rl_ctx *cx, rl_value args, rl_value *out) {
+    const rl_list *list = args_list(args, 4);
+    const char *root, *baseline, *escrow;
+    if (!list || !(root = path(list->items[0])) || !(baseline = path(list->items[1])) ||
+        !(escrow = path(list->items[2])) || list->items[3].k != RL_STR ||
+        (strcmp(baseline, ".bridge/last-sync.txt") && strcmp(baseline, ".bridge/log/two-way-last-sync.txt")) ||
+        bridge_undo_path_kind(escrow) != BRIDGE_UNDO_BASELINE_AFTER)
+        return rl_fail(cx, "undo can retire only its exact escrowed last-sync metadata");
+    const rl_str *expected = (const rl_str *)list->items[3].u.o;
+    if (expected->len > BRIDGE_TW_FILE_LIMIT)
+        return rl_fail(cx, "post-sync baseline exceeds the recovery limit");
+    struct baseline_escrow state = {root, baseline, escrow, expected->data, expected->len};
+#if defined(_WIN32)
+    const int result = bridge_trash_hold_windows(root, escrow, NULL, retire_exact_baseline, &state);
+#else
+    const int result = retire_exact_baseline(&state);
+#endif
+    if (result == BRIDGE_WRITE_OK) return label(out, "ok");
+    if (result == BRIDGE_WRITE_DURABILITY_UNKNOWN) return label(out, "removed-uncertain");
+    return rl_fail(cx, "current last-sync metadata was changed, unsafe or no longer escrowed");
 }

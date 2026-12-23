@@ -43,6 +43,7 @@ int bridge_tw_host_trash_release(rl_ctx *cx, rl_value args, rl_value *out);
 int bridge_undo_host_status(rl_ctx *cx, rl_value args, rl_value *out);
 int bridge_undo_host_identity(rl_ctx *cx, rl_value args, rl_value *out);
 int bridge_undo_host_write(rl_ctx *cx, rl_value args, rl_value *out);
+int bridge_undo_host_retire_baseline(rl_ctx *cx, rl_value args, rl_value *out);
 
 static int named(rl_value v, const char *name) {
     const rl_str *s;
@@ -452,6 +453,8 @@ static int bridge_host_call(rl_ctx *cx, rl_fun *self, int argc,
         return bridge_undo_host_status(cx, argv[1], out);
     if (argc == 2 && named(argv[0], "bridge_undo_identity"))
         return bridge_undo_host_identity(cx, argv[1], out);
+    if (argc == 2 && named(argv[0], "bridge_undo_retire_baseline"))
+        return bridge_undo_host_retire_baseline(cx, argv[1], out);
     if (argc == 2 && named(argv[0], "bridge_undo_write"))
         return bridge_undo_host_write(cx, argv[1], out);
     if (argc == 2 && named(argv[0], "bridge_tw_pair"))
