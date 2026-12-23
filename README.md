@@ -148,8 +148,12 @@ work the same way and are applied before path inspection.
 Bridge does not copy directory permissions, ownership, ACLs, or special mode
 bits. To avoid touching another path, the permission-aware walk refuses
 symlinks that were not ignored; the plan also refuses to modify hard-linked
-or special-mode destinations. These checks do not make a sync transactional:
-a filesystem or permission failure during writes can still stop a sync.
+or special-mode destinations, or change modes on files the current user
+does not own. Before a content update, Bridge verifies mode-change access
+without broadening the old bytes' permissions. It grants any newly requested
+access only after writing the replacement bytes. These checks do not make
+a sync transactional: a failure may leave previously completed copies,
+partial new contents, or a more restrictive mode.
 Windows and other unsupported builds explain the skip and keep operating
 in content-only mode.
 
@@ -174,8 +178,8 @@ bridge scan -- -left -right
 
 ## Limits
 
-- Symbolic links are followed. A link to a folder is scanned as that folder. A broken link stops the scan with exit 3.
-- Modification times and permissions are not read.
+- In content-only mode, symbolic links are followed. A link to a folder is scanned as that folder. A broken link stops the scan with exit 3.
+- Modification times are not compared. Ordinary file permissions are compared only with --permissions on supported builds.
 - Every file is read whole to compare it.
 
 ## More

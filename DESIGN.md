@@ -62,8 +62,14 @@ On POSIX, descriptor-relative leaf and parent operations avoid symlink
 traversal during mode-aware listing, inspection, reads, writes, and mode
 updates. New files are created exclusively before applying their source mode.
 Existing files are checked as regular single-link inodes with no special bits
-before a content or mode write. The permission result is checked after
-application. Ordinary sync uses its original content-only functions. Other
+before a content or mode write, and mode changes require ownership. A copy
+holds the checked destination descriptor. If the desired mode differs, a
+restrictive or unchanged mode is checked before truncating any old bytes.
+Any widening waits until the complete replacement bytes are written, and
+the resulting mode is verified on the same descriptor. A denied check
+before truncation preserves the old data; a later error can leave a
+partial sync or less access, so this is not an atomic replacement.
+Ordinary sync uses its original content-only functions. Other
 platforms report a capability skip; no metadata is inferred from a mask or
 from a filename.
 
