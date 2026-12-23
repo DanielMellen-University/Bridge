@@ -195,10 +195,10 @@ was occupied after planning. Bridge does not roll back completed copies.
 The last-sync record is replaced only when all actions finish and the
 resulting folders are checked. If a run stops early, the older record still
 works; a retry can finish the data phase or refresh just the record. A
-staged file may remain under a reserved `.bridge-stage-` directory with a
-16-hex-digit suffix. Bridge never scans or copies names of that form, or
-deletes a stale directory that might belong to another run. After confirming
-no sync is active, you may remove abandoned staging directories yourself.
+staged payload may remain under a reserved `.bridge-stage-` directory or
+file with a 16-hex-digit suffix. Bridge never scans or copies names of that
+form, or removes stale staging that might belong to another run. After
+confirming no sync is active, you may remove abandoned staging yourself.
 Preview never creates staging or state files.
 
 Use one sync writer per destination and avoid editing either tree while it
@@ -206,7 +206,15 @@ runs. This is per-file process-interruption safety on a filesystem supporting
 atomic renames, not a multi-file transaction, arbitrary shared-filesystem
 race protection or a power-loss recovery guarantee. Link, reparse-point,
 unsupported access-control or filesystem cases can fail safely rather than
-using the old direct-write path.
+using the old direct-write path. On Linux supported destination `user.*`
+extended attributes are retained; other observed extended metadata must
+match or the replacement is refused. Windows stages bytes with an
+owner-only ACL, verifies the complete file's final owner, group and DACL
+before it publishes, and refuses unsupported attributes, extended metadata
+and named streams on the old file. It is not a general file-metadata backup.
+A failure confirming directory durability after a record rename reports the
+uncertainty, not that the old record necessarily remains. macOS behavior
+has not been verified.
 
 ## Exit codes
 

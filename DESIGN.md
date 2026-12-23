@@ -129,18 +129,24 @@ Before anything is written, sync stops if there is a conflict (exit 1, nothing c
 The output lists every planned action, then a summary with the number of files copied, files updated and folders created, or `nothing to copy`. If some writes failed, the listed actions are the planned ones, and the failures are on standard error.
 
 One-way sync does not delete user files in DEST. Each write allocates an
-exclusive sibling staging directory, writes a private payload, checks the
+exclusive sibling staging name, writes a private payload, checks the
 length and applicable access controls, flushes the file and publishes it
 with a same-volume rename. POSIX uses no-follow descriptor walks, a real
 no-replace rename for new names, and checks the old regular inode before
-replacement. Windows keeps no-reparse ancestors open while it publishes via
-the staged file handle, refuses an unsafe destination, and compares owner,
-group and DACL before writing an update. Neither backend falls back to
+replacement. Linux copies and verifies supported user attributes and
+refuses other differing extended metadata. Windows locks no-reparse
+ancestors, keeps the in-progress file under a protected owner-only DACL, and
+uses the existing file or an empty normally created sibling as the final ACL
+reference. It verifies owner, group and effective DACL after applying that
+policy to the flushed complete payload, refuses unsupported attributes and
+additional NTFS streams or extended attributes, and renames by handle.
+Neither backend falls back to
 copy-and-delete, truncation, or temporary widening of old bytes.
 
 The staging namespace is `.bridge-stage-` plus 16 hex digits at any depth.
 Allocation retries collisions without opening or removing existing stages;
-normal completion removes only its own scratch. An abruptly terminated
+normal completion removes only its own scratch. POSIX uses a private staging
+directory; Windows uses owner-only sibling payload files. An abruptly terminated
 process may leave its stage. The scanner ignores these names, so ordinary
 retry replans from actual old or fully replaced paths; it never needs a
 partially completed journal. Success is per file, not a multi-file atomic
@@ -187,7 +193,9 @@ operation, and does not reuse the older fixed temporary filename. An
 unchanged record is not rewritten, so a read-only dest with nothing to copy
 still succeeds. If the copies land but the record cannot be published, sync
 exits 3 and the next run can rebuild the baseline without retransferring
-unchanged data. Preview never stages a file or writes the record.
+unchanged data. If publication happened but its durability check failed,
+the diagnostic says that the installed record may remain. Preview never
+stages a file or writes the record.
 
 A missing record is a first sync: the output says so, because without a baseline a deletion looks like a file that was never there, and the sync writes the record at the end. There are no labels on a first sync. Ignore rules apply to the record as they do to the scans, and mode bits are not recorded; the opt-in permission comparison stays a scan-time check. The state paths are inspected without following links on every sync, and a linked state folder or record is reported as damaged. A fresh permission-aware record gets mode 0644.
 
