@@ -206,6 +206,10 @@ fun valid_path(path)
 # clearly rather than classify against a half-read baseline.
 fun decode(text)
     let bad = {entries: {}, problem: ""}
+    # A record copied through a Windows editor or checkout can gain
+    # CRLF line endings; normalize them so the same record reads the
+    # same on every platform. A lone carriage return is still damage.
+    text = strings.replace(text, chr(13) + "\n", "\n")
     if text == "" or not strings.ends_with(text, "\n")
         bad.problem = "record is truncated"
         return bad
