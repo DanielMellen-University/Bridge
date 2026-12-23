@@ -15,8 +15,8 @@ function(expect label code want_out want_err)
   set(checks ${checks} PARENT_SCOPE)
 endfunction()
 
-set(usage "usage: bridge scan LEFT RIGHT\n       bridge sync [--preview] SOURCE DEST\n       bridge --help\n       bridge --version\n")
-set(help "bridge 0.1.0: keep two folders the same\n\n${usage}\ncommands:\n  scan LEFT RIGHT   list the paths that differ between LEFT and RIGHT\n  sync SOURCE DEST  copy new and changed files from SOURCE to DEST\n  sync --preview SOURCE DEST\n                    show what sync would do, changing nothing\n")
+set(usage "usage: bridge scan [--ignore PATTERN] [--ignore-file FILE] LEFT RIGHT\n       bridge sync [--preview] [--ignore PATTERN] [--ignore-file FILE] SOURCE DEST\n       bridge --help\n       bridge --version\n")
+set(help "bridge 0.1.0: keep two folders the same\n\n${usage}\ncommands:\n  scan LEFT RIGHT   list the paths that differ between LEFT and RIGHT\n  sync SOURCE DEST  copy new and changed files from SOURCE to DEST\n  sync --preview SOURCE DEST\n                    show what sync would do, changing nothing\n\nignore options (repeat before the folder names):\n  --ignore PATTERN  skip a path pattern in both folders\n  --ignore-file FILE  read one skip pattern per line\n")
 
 expect(no_args 0 "${help}" "")
 expect(help 0 "${help}" "" --help)
@@ -372,5 +372,122 @@ expect_missing(preview_into_empty pe_d/ch.txt)
 # Preview does not touch the source either.
 expect_text(preview_source_untouched pv_s/ch.txt "source\n")
 expect(preview_same_folder 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview pv_s pv_s)
+
+# Ignore a literal path on both sides, without hiding other differences.
+put(ignore_scan_left/skip.txt "left bytes")
+put(ignore_scan_right/skip.txt "right bytes")
+put(ignore_scan_left/show.txt "only left")
+expect(ignore_scan_literal 1 "left-only     show.txt\n1 difference: 1 only in left, 0 only in right, 0 changed, 0 type changed\n" "" scan --ignore skip.txt ignore_scan_left ignore_scan_right)
+
+# A changed ignored destination file keeps its original bytes.
+expect(ignore_sync_literal 0 "copy          show.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync --ignore skip.txt ignore_scan_left ignore_scan_right)
+expect_text(ignore_sync_literal ignore_scan_right/skip.txt "right bytes")
+expect_text(ignore_sync_literal ignore_scan_right/show.txt "only left")
+
+# An ignored directory is pruned, not just omitted from output.
+put(ignore_tree_s/cache/deep/a.txt "source")
+put(ignore_tree_d/cache/deep/a.txt "dest")
+put(ignore_tree_s/cache2/b.txt "included")
+expect(ignore_tree 0 "mkdir         cache2/\ncopy          cache2/b.txt\nsynced: 1 copied, 0 updated, 1 folder created\n" "" sync --ignore cache ignore_tree_s ignore_tree_d)
+expect_text(ignore_tree ignore_tree_d/cache/deep/a.txt "dest")
+expect_text(ignore_tree ignore_tree_d/cache2/b.txt "included")
+
+expect(ignore_dot_rule 2 "" "bridge: --ignore: dot path components are not supported\n${usage}" scan --ignore ../x ignore_scan_left ignore_scan_right)
+expect(ignore_absolute_drive 2 "" "bridge: --ignore: drive prefixes and colons are not supported\n${usage}" scan --ignore C:/x ignore_scan_left ignore_scan_right)
+expect(ignore_empty_rule 2 "" "bridge: --ignore: pattern cannot be empty\n${usage}" scan --ignore / ignore_scan_left ignore_scan_right)
+
+put(ignore_list.txt "skip.txt\n")
+expect(ignore_file 0 "no differences\n" "" scan --ignore-file ignore_list.txt ignore_scan_left ignore_scan_right)
+expect(ignore_file_missing 3 "" "bridge: cannot read ignore file 'no-ignore-list'\n" sync --ignore-file no-ignore-list ignore_scan_left ignore_target_missing)
+expect_missing(ignore_file_missing ignore_target_missing)
+
+put("ignore rules.txt" "# Exclusions\r\n\r\n  skip.txt  \r\n")
+expect(ignore_file_crlf 0 "no differences\n" "" scan --ignore-file "ignore rules.txt" ignore_scan_left ignore_scan_right)
+put(ignore_bad_list.txt "# comment\n\n../bad\n")
+expect(ignore_file_line_number 2 "" "bridge: ignore file 'ignore_bad_list.txt' line 3: dot path components are not supported\n${usage}" scan --ignore-file ignore_bad_list.txt ignore_scan_left ignore_scan_right)
+
+# Repeated options and file rules form a union on both roots.
+put(ignore_union_l/a.tmp "left")
+put(ignore_union_l/noisy/deep.txt "left")
+put(ignore_union_l/omit.md "left")
+put(ignore_union_l/keep.md "left")
+put(ignore_union_r/omit.md "destination")
+put(ignore_union_r/keep.md "left")
+put(ignore_union.txt "/noisy/\n")
+expect(ignore_union 0 "no differences\n" "" scan --ignore "*.tmp" --ignore-file ignore_union.txt --ignore omit.md ignore_union_l ignore_union_r)
+
+# Options stay before positional operands. "--" still protects folder names.
+expect(ignore_before_end_options 0 "no differences\n" "" scan --ignore f.txt -- -dash_a -dash_b)
+expect(ignore_option_missing 2 "" "bridge: --ignore needs a pattern for scan\n${usage}" scan --ignore)
+expect(ignore_file_option_missing 2 "" "bridge: --ignore-file needs a file path for sync\n${usage}" sync --ignore-file -- -ds -dd)
+
+# A missing option value must never consume a preview flag and write.
+put(ignore_missing_value_s/keep.txt "source")
+put(--preview "other.txt\n")
+expect(ignore_missing_preview 2 "" "bridge: --ignore needs a pattern for sync\n${usage}" sync --ignore --preview ignore_missing_value_s ignore_missing_preview_d)
+expect_missing(ignore_missing_preview_no_write ignore_missing_preview_d)
+expect(ignore_missing_dry_run 2 "" "bridge: --ignore needs a pattern for sync\n${usage}" sync --ignore --dry-run ignore_missing_value_s ignore_missing_dry_run_d)
+expect_missing(ignore_missing_dry_run_no_write ignore_missing_dry_run_d)
+expect(ignore_file_missing_preview 2 "" "bridge: --ignore-file needs a file path for sync\n${usage}" sync --ignore-file --preview ignore_missing_value_s ignore_file_missing_preview_d)
+expect_missing(ignore_file_missing_preview_no_write ignore_file_missing_preview_d)
+expect(ignore_unknown_option_value 2 "" "bridge: --ignore needs a pattern for sync\n${usage}" sync --ignore --not-an-option ignore_missing_value_s ignore_unknown_option_d)
+expect_missing(ignore_unknown_option_no_write ignore_unknown_option_d)
+expect(ignore_explicit_dashed_file 0 "no differences\n" "" scan --ignore-file ./--preview empty_a empty_b)
+
+# Exclusion happens before probing the child. Broken symlinks are
+# skipped without a stat/read failure just like an ignored file.
+if(NOT WIN32)
+  expect(ignore_broken_link_scan 0 "no differences\n" "" scan --ignore broken empty_a broken_b)
+  expect(ignore_broken_link_sync 0 "nothing to copy\n" "" sync --ignore broken bl_s bl_d)
+endif()
+
+# One rule applies symmetrically even when one side has a file and
+# the other side has a directory at the same relative name.
+expect(ignore_type_conflict_scan 1 "left-only     other.txt\n1 difference: 1 only in left, 0 only in right, 0 changed, 0 type changed\n" "" scan --ignore x/ tc_s tc_d)
+expect(ignore_type_conflict_sync 0 "copy          other.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync --ignore x/ tc_s tc_d)
+expect_text(ignore_conflicting_destination tc_d/x "file\n")
+expect_missing(ignore_directory_never_copied tc_d/x/in.txt)
+
+# Display, compare and apply agree on where stars may cross folders.
+put(ignore_wild_s/logs/one.log "skip")
+put(ignore_wild_s/logs/deep/two.log "skip")
+put(ignore_wild_s/logs/deep/keep.txt "copy")
+put(ignore_wild_s/logs/deep/cache/state.bin "skip")
+put(ignore_wild_d/logs/deep/cache/state.bin "preserve")
+expect(ignore_nested_globs 0 "copy          logs/deep/keep.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync --ignore "logs/**/*.log" --ignore "cache/" ignore_wild_s ignore_wild_d)
+expect_missing(ignore_globstar_zero_depth ignore_wild_d/logs/one.log)
+expect_missing(ignore_globstar_nested ignore_wild_d/logs/deep/two.log)
+expect_text(ignore_nested_cache_preserved ignore_wild_d/logs/deep/cache/state.bin "preserve")
+expect_text(ignore_neighbor_copied ignore_wild_d/logs/deep/keep.txt "copy")
+
+# Preview uses the same rules, in either leading flag order, without writes.
+expect(ignore_preview_first 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview --ignore skip.txt ignore_scan_left ignore_scan_right)
+expect(ignore_preview_second 0 "preview: nothing to copy (nothing changed)\n" "" sync --ignore skip.txt --dry-run ignore_scan_left ignore_scan_right)
+expect_text(ignore_preview_stays_read_only ignore_scan_right/skip.txt "right bytes")
+
+# A source spelling that survives a case-sensitive ignore rule must not
+# overwrite a differently cased excluded destination alias or write into
+# an aliased excluded folder on a case-insensitive filesystem.
+put(ignore_case_s/A-earlier.txt "new")
+put(ignore_case_s/LOCKED.txt "replace")
+put(ignore_case_s/PROTECTED/fresh.txt "new child")
+put(ignore_case_d/locked.txt "keep")
+put(ignore_case_d/protected/original.txt "keep child")
+if(EXISTS "${TMP}/ignore_case_d/LOCKED.txt")
+  set(ignore_case_error "bridge: new destination path 'LOCKED.txt' already exists under filesystem lookup\nbridge: new destination path 'PROTECTED' already exists under filesystem lookup\nbridge: sync stopped and copied nothing\n")
+  expect(ignore_case_preview_rejects_alias 1 "" "${ignore_case_error}" sync --preview --ignore locked.txt --ignore protected/ ignore_case_s ignore_case_d)
+  expect(ignore_case_sync_rejects_alias 1 "" "${ignore_case_error}" sync --ignore locked.txt --ignore protected/ ignore_case_s ignore_case_d)
+  expect_missing(ignore_case_unrelated_not_copied ignore_case_d/A-earlier.txt)
+  expect_missing(ignore_case_child_not_copied ignore_case_d/protected/fresh.txt)
+else()
+  set(ignore_case_distinct_plan "copy          A-earlier.txt\ncopy          LOCKED.txt\nmkdir         PROTECTED/\ncopy          PROTECTED/fresh.txt\n")
+  expect(ignore_case_preview_allows_distinct_paths 0 "${ignore_case_distinct_plan}preview: 3 to copy, 0 to update, 1 folder to create (nothing changed)\n" "" sync --preview --ignore locked.txt --ignore protected/ ignore_case_s ignore_case_d)
+  expect_missing(ignore_case_preview_no_write ignore_case_d/A-earlier.txt)
+  expect(ignore_case_sync_allows_distinct_paths 0 "${ignore_case_distinct_plan}synced: 3 copied, 0 updated, 1 folder created\n" "" sync --ignore locked.txt --ignore protected/ ignore_case_s ignore_case_d)
+  expect_text(ignore_case_distinct_file_copied ignore_case_d/LOCKED.txt "replace")
+  expect_text(ignore_case_distinct_child_copied ignore_case_d/PROTECTED/fresh.txt "new child")
+endif()
+expect_text(ignore_case_excluded_file_untouched ignore_case_d/locked.txt "keep")
+expect_text(ignore_case_excluded_child_untouched ignore_case_d/protected/original.txt "keep child")
 
 message(STATUS "bridge checks passed: ${checks}")

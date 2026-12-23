@@ -90,12 +90,49 @@ preview: 1 to copy, 1 to update, 1 folder to create (nothing changed)
 
 A path that is a file on one side and a folder on the other is shown as a `conflict` line, the summary says the preview stopped, and preview exits 1. A path that cannot be read exits 3, as with sync.
 
+## Ignore files and folders
+
+Put one or more ignore options **before** the two folders. Quote wildcard
+patterns in shells that expand them. The same rules apply to both folders.
+
+```sh
+bridge scan --ignore '*.tmp' --ignore cache/ LEFT RIGHT
+bridge sync --ignore-file bridge.ignore --ignore '/private/**' SOURCE DEST
+```
+
+An ignore file contains one pattern per line. Blank lines and lines starting
+with `#` are ignored, and surrounding whitespace is stripped. CRLF and LF
+line endings both work. A missing or unreadable file stops the command before
+any changes. No ignore file is loaded implicitly.
+
+- A bare name or pattern such as `cache` or `*.tmp` matches at any depth.
+- A slash-containing pattern such as `docs/*.tmp` matches from the root.
+  `/cache` matches only a root entry; a final slash is optional.
+- `*` matches any number of characters in one name; `?` matches one.
+  A whole `**` component matches zero or more folders, so
+  `logs/**/*.log` includes both `logs/run.log` and `logs/a/run.log`.
+- A matching directory and everything under it are skipped. If a path
+  is a directory on one side and a file on the other, the same path rule
+  skips both. Rules are case-sensitive; use either slash in a pattern.
+  Rules only exclude; there is no negation. Paths are matched by their
+  listed name, not by the target of a symbolic link.
+- Options accumulate. Put patterns beginning with a dash in an ignore
+  file, and prefix dash-leading ignore filenames with `./`. If a folder
+  name starts with a dash, put `--` after the ignore options and before
+  the two folders.
+
+Ignored paths are not compared, copied or changed. Existing destination
+files at those paths are left alone. With ignore rules active, sync and
+preview stop before writing if a planned new destination path already
+resolves on disk, such as through case-insensitive lookup. See
+[Design](DESIGN.md#ignore-rules) for how the walk enforces this.
+
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
 | 0 | the folders are the same, sync finished, or help or version was printed |
-| 1 | scan found differences, sync stopped on a conflict, or preview found a conflict |
+| 1 | scan found differences, or sync/preview stopped on a conflict or an already occupied new destination path |
 | 2 | wrong command or arguments |
 | 3 | a folder is missing or not a folder, a path could not be read, or sync could not write a file |
 

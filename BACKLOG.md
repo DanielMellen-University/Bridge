@@ -7,7 +7,7 @@
 5. Two-way sync using that record.
 6. Conflicts keep both copies, with names showing which side each came from.
 7. Deletions move to a trash folder instead of being removed outright.
-8. Ignore rules for files and folders.
+8. Ignore rules for files and folders (done, #4).
 9. Interrupted syncs are safe to resume and never leave half-written files.
 10. Sync file permissions where supported.
 11. Log of every sync that can be reviewed later.

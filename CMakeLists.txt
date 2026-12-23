@@ -23,3 +23,9 @@ add_test(NAME bridge_cli
   COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge>
     -DTMP=${CMAKE_CURRENT_BINARY_DIR}/checks -DSRC=${CMAKE_CURRENT_SOURCE_DIR}
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check.cmake)
+
+relic_add_program(bridge_ignore_rules tests/ignore_rules.relic
+  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/ignore.relic")
+
+add_test(NAME bridge_ignore_rules
+  COMMAND ${CMAKE_COMMAND} -E env RELIC_LEAK_CHECK=1 $<TARGET_FILE:bridge_ignore_rules>)

@@ -10,6 +10,7 @@ Bridge keeps two folders the same. It copies changes one way now. Later it will 
 |---|---|
 | `src/main.relic` | command line, exit codes, error messages |
 | `src/scan.relic` | root checks and the tree walk |
+| `src/ignore.relic` | ignore-file reading and relative path matching |
 | `src/compare.relic` | pairs paths from both trees and decides each status |
 | `src/report.relic` | output lines and the summaries, including preview |
 | `src/plan.relic` | turns a comparison into a list of sync actions |
@@ -25,6 +26,28 @@ Each root is checked first: it must exist, be a folder and be listable. Trailing
 The walk lists each folder and visits every name. Each relative path is stored with its kind (`file` or `dir`) and, for files, its size in bytes. Folders are stored too, so an empty folder on one side is reported. Relative paths always use `/`.
 
 A name that is listed but does not exist afterwards is a broken link or a path removed during the scan. It goes into the error list, as does a folder that cannot be listed or a file whose size cannot be read.
+
+## Ignore rules
+
+The CLI compiles exclusions once and supplies the same list to both tree
+walks. Rules are evaluated on a child's relative path before querying its
+kind or size. The walker does not descend into an ignored folder. Because the
+same paths are omitted from both scan maps, none are paired for content
+comparison or included in the copy plan; false type conflicts are avoided.
+Future last-sync/deletion handling should apply the same selection before
+interpreting a previously recorded path's absence as a removal.
+
+Before sync or preview proceeds with active rules, it checks new files and
+folders against native destination lookup. A logically new spelling that
+already resolves may alias an ignored destination path, particularly on
+case-insensitive filesystems. The whole plan stops before any write. This
+is a preflight check, not a guarantee against concurrent changes.
+
+A single-segment wildcard uses an iterative matcher that tracks the latest
+star. A whole `**` component uses a row of reachable path prefixes, so it does
+not recursively expand all possible depth splits. Pattern matching observes
+relative path strings, not file identities; an ignored path can still be
+reachable through a separate non-ignored symlink spelling.
 
 ## Comparing
 

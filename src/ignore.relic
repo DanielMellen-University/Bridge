@@ -1,0 +1,98 @@
+# Ignore rules are matched against relative paths, with "/" separators.
+# A rule that selects a directory prunes the entire subtree at the walker.
+use std/strings
+use std/files
+
+# A bare name matches at any depth. Slash-containing rules are rooted.
+# A leading slash can explicitly root a simple name.
+# Reject path constructs that are not relative rule components. An
+# optional leading slash anchors a rule; it is not an absolute path.
+fun rule_problem(rule)
+    let path = strings.replace(rule, "\\", "/")
+    if path == "" or path == "/"
+        return "pattern cannot be empty"
+    if strings.contains(path, "//")
+        return "empty path component"
+    if strings.contains(path, ":")
+        return "drive prefixes and colons are not supported"
+    for part in strings.split(path, "/")
+        if part == "." or part == ".."
+            return "dot path components are not supported"
+    return ""
+
+# Return the file's original line numbers for actionable diagnostics.
+fun read_file(path)
+    let lines = []
+    let line = 1
+    for raw in strings.split(files.read(path), "\n")
+        let pattern = strings.trim(raw)
+        if pattern != "" and not strings.starts_with(pattern, "#")
+            append(lines, {number: line, pattern: pattern})
+        line = line + 1
+    return lines
+
+fun compile(rule)
+    let path = strings.replace(rule, "\\", "/")
+    let rooted = strings.starts_with(path, "/")
+    if rooted
+        path = slice(path, 1, len(path))
+    if strings.ends_with(path, "/")
+        path = slice(path, 0, len(path) - 1)
+    return {pattern: path, basename: not rooted and not strings.contains(path, "/")}
+
+# A single star matches zero or more characters inside one segment.
+# Keep the most recent star as a fallback instead of recursive backtracking.
+fun segment(pattern, name)
+    let p = 0
+    let n = 0
+    let star = -1
+    let next_name = 0
+    while n < len(name)
+        if p < len(pattern) and pattern[p] != "*" and (pattern[p] == "?" or pattern[p] == name[n])
+            p = p + 1
+            n = n + 1
+        else if p < len(pattern) and pattern[p] == "*"
+            star = p
+            p = p + 1
+            next_name = n
+        else if star >= 0
+            next_name = next_name + 1
+            n = next_name
+            p = star + 1
+        else
+            return false
+    while p < len(pattern) and pattern[p] == "*"
+        p = p + 1
+    return p == len(pattern)
+
+# "**" as a whole component matches zero or more path segments. A row
+# records which prefixes of the path match after each rule component.
+# This takes bounded O(rule components * path components) match attempts.
+fun rooted_pattern(pattern, parts)
+    let prev = [true]
+    for part in parts
+        append(prev, false)
+    for rule in strings.split(pattern, "/")
+        let deep = rule == "**"
+        let row = [deep and prev[0]]
+        let j = 0
+        while j < len(parts)
+            if deep
+                append(row, prev[j + 1] or row[j])
+            else
+                append(row, prev[j] and segment(rule, parts[j]))
+            j = j + 1
+        prev = row
+    return prev[len(parts)]
+
+fun matches(rules, path)
+    if len(rules) == 0
+        return false
+    let pieces = strings.split(path, "/")
+    let name = pieces[len(pieces) - 1]
+    for rule in rules
+        if rule.basename and segment(rule.pattern, name)
+            return true
+        if not rule.basename and rooted_pattern(rule.pattern, pieces)
+            return true
+    return false

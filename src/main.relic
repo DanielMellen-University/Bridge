@@ -1,6 +1,7 @@
 # bridge: keep two folders the same.
 use std/os
 use scan
+use ignore
 use compare
 use report
 use plan
@@ -11,7 +12,7 @@ use std/files
 
 let VERSION = "0.1.0"
 
-let USAGE = "usage: bridge scan LEFT RIGHT\n       bridge sync [--preview] SOURCE DEST\n       bridge --help\n       bridge --version"
+let USAGE = "usage: bridge scan [--ignore PATTERN] [--ignore-file FILE] LEFT RIGHT\n       bridge sync [--preview] [--ignore PATTERN] [--ignore-file FILE] SOURCE DEST\n       bridge --help\n       bridge --version"
 
 fun usage()
     print("bridge {VERSION}: keep two folders the same")
@@ -23,25 +24,59 @@ fun usage()
     print("  sync SOURCE DEST  copy new and changed files from SOURCE to DEST")
     print("  sync --preview SOURCE DEST")
     print("                    show what sync would do, changing nothing")
+    print("")
+    print("ignore options (repeat before the folder names):")
+    print("  --ignore PATTERN  skip a path pattern in both folders")
+    print("  --ignore-file FILE  read one skip pattern per line")
 
 fun usage_error(message)
     eprint("bridge: {message}")
     eprint(USAGE)
     os.exit(2)
 
-# Read the two folders after a command name. Handles "--" and rejects
-# options and the wrong number of folders. Returns [first, second].
-fun two_folders(rest, command, names)
-    let no_options = false
-    if len(rest) > 0 and rest[0] == "--"
-        rest = slice(rest, 1, len(rest))
-        no_options = true
-    if len(rest) != 2
-        usage_error("{command} needs two folders, {names}")
-    for word in rest
-        if not no_options and strings.starts_with(word, "-") and word != "-"
-            usage_error("unknown option '{word}' for {command} (use -- before a folder name starting with '-')")
-    return [scan.clean_root(rest[0]), scan.clean_root(rest[1])]
+# Parse opt-in exclusions before either folder. Stop at "--" so the
+# existing folder argument handling still owns the end-of-options marker.
+fun ignore_options(rest, command)
+    let rules = []
+    let i = 0
+    let passthrough = []
+    while i < len(rest)
+        let option = rest[i]
+        if command == "sync" and (option == "--preview" or option == "--dry-run")
+            append(passthrough, option)
+            i = i + 1
+            next
+        if option != "--ignore" and option != "--ignore-file"
+            break
+        # An option in this position is not an operand. In particular,
+        # never swallow --preview/--dry-run and turn a preview into a write.
+        if i + 1 >= len(rest) or (rest[i + 1] != "-" and strings.starts_with(rest[i + 1], "-"))
+            if option == "--ignore"
+                usage_error("--ignore needs a pattern for {command}")
+            usage_error("--ignore-file needs a file path for {command}")
+        let value = rest[i + 1]
+        if option == "--ignore"
+            let problem = ignore.rule_problem(value)
+            if problem != ""
+                usage_error("--ignore: " + problem)
+            append(rules, ignore.compile(value))
+        else
+            let lines = []
+            try
+                lines = ignore.read_file(value)
+            catch e
+                eprint("bridge: cannot read ignore file '{value}'")
+                os.exit(3)
+            for line in lines
+                let problem = ignore.rule_problem(line.pattern)
+                if problem != ""
+                    usage_error("ignore file '{value}' line {line.number}: {problem}")
+                append(rules, ignore.compile(line.pattern))
+        i = i + 2
+    while i < len(rest)
+        append(passthrough, rest[i])
+        i = i + 1
+    return {rest: passthrough, rules: rules}
 
 # Read the sync arguments: --preview (or --dry-run) anywhere before "--",
 # then SOURCE and DEST. Returns {preview, source, dest}.
@@ -63,7 +98,8 @@ fun sync_args(rest)
     return {preview: preview, source: scan.clean_root(folders[0]), dest: scan.clean_root(folders[1])}
 
 fun run_sync(rest)
-    let args = sync_args(rest)
+    let options = ignore_options(rest, "sync")
+    let args = sync_args(options.rest)
     let preview = args.preview
     let source = args.source
     let dest = args.dest
@@ -75,14 +111,14 @@ fun run_sync(rest)
         eprint("bridge: dest path '{dest}' is not a folder")
         os.exit(3)
     let dest_missing = not files.exists(dest)
-    let s = scan.scan(source)
+    let s = scan.scan_filtered(source, options.rules)
     let d = {entries: {}, errors: []}
     if not dest_missing
         problem = scan.root_problem(dest, "dest")
         if problem != ""
             eprint("bridge: " + problem)
             os.exit(3)
-        d = scan.scan(dest)
+        d = scan.scan_filtered(dest, options.rules)
     let errors = []
     for p in s.errors
         append(errors, "source: " + p)
@@ -106,6 +142,13 @@ fun run_sync(rest)
             eprint("bridge: conflict at {a.path}: a file on one side and a folder on the other")
         eprint("bridge: sync stopped and copied nothing")
         os.exit(1)
+    if len(options.rules) > 0 and not dest_missing
+        let occupied = apply.occupied_new_paths(dest, actions)
+        if len(occupied) > 0
+            for p in occupied
+                eprint("bridge: new destination path '{p}' already exists under filesystem lookup")
+            eprint("bridge: sync stopped and copied nothing")
+            os.exit(1)
     let unreadable = []
     apply.readable(source, actions, unreadable)
     if len(unreadable) > 0
@@ -152,7 +195,8 @@ fun main()
         print("bridge {VERSION}")
         return
     if args[0] == "scan"
-        let rest = slice(args, 1, len(args))
+        let options = ignore_options(slice(args, 1, len(args)), "scan")
+        let rest = options.rest
         let no_options = false
         if len(rest) > 0 and rest[0] == "--"
             rest = slice(rest, 1, len(rest))
@@ -170,8 +214,8 @@ fun main()
         if problem != ""
             eprint("bridge: " + problem)
             os.exit(3)
-        let l = scan.scan(left)
-        let r = scan.scan(right)
+        let l = scan.scan_filtered(left, options.rules)
+        let r = scan.scan_filtered(right, options.rules)
         let errors = []
         for p in l.errors
             append(errors, "left: " + p)
