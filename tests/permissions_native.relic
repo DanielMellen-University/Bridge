@@ -121,7 +121,7 @@ if permissions.supported()
     if not refused_mkdir or permissions.kind(base + "/dir/child") != "missing"
         fail("native mkdir traversed the linked fixture directory")
     let info = permissions.info(regular)
-    if info.size != 10 or info.mode != 416 or info.protected
+    if info.size != 10 or info.mode != 416 or info.protected or not info.mode_owned
         fail("regular permission metadata disagrees with fixture")
     let hard = base + "/hard-alias"
     if not permissions.info(hard).protected
@@ -203,7 +203,9 @@ if permissions.supported()
         {kind: "copy", path: "dangling", protected: false},
         {kind: "mkdir", path: "link/child"},
         {kind: "chmod", path: "hard-alias", protected: true},
-        {kind: "copy", path: "not-yet-there", protected: false}
+        {kind: "copy", path: "not-yet-there", protected: false},
+        {kind: "update", path: "different-owner", protected: false, mode_owned: false, mode: 488, prior_mode: 416},
+        {kind: "update", path: "unchanged-mode", protected: false, mode_owned: false, mode: 416, prior_mode: 416}
     ])
-    if len(blocked) != 3 or blocked[0].path != "dangling" or blocked[1].path != "link/child" or blocked[2].path != "hard-alias"
-        fail("permission preflight must distinguish aliases, protected inodes, and missing destinations")
+    if len(blocked) != 4 or blocked[0].path != "dangling" or blocked[1].path != "link/child" or blocked[2].path != "hard-alias" or blocked[3].path != "different-owner"
+        fail("permission preflight must distinguish unsafe paths, occupied inodes, and modes that require ownership")

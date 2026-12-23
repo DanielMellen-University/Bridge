@@ -142,6 +142,7 @@ static int regular_info(rl_ctx *cx, rl_value args, rl_value *out) {
     map_field(*out, "size", rl_int((long long)st.st_size));
     map_field(*out, "mode", rl_int((long long)(st.st_mode & 0777)));
     map_field(*out, "protected", rl_bool((st.st_mode & 07000) || st.st_nlink != 1));
+    map_field(*out, "mode_owned", rl_bool(st.st_uid == geteuid()));
     return RL_OK;
 }
 
@@ -303,6 +304,8 @@ static int mode_matches_fd(int fd, mode_t mode) {
 static int checked_fchmod(int fd, mode_t mode, int may_widen) {
     struct stat current;
     if (fstat(fd, &current) != 0 || !safe_mode_target(&current)) return -1;
+    /* This feature does not use elevated or delegated chmod powers. */
+    if (current.st_uid != geteuid()) return -1;
     if (!may_widen && (mode & ~(current.st_mode & 0777))) return -1;
 #if defined(BRIDGE_TEST_MODE_DENIAL)
     if (deny_mode_change_after > 0 && --deny_mode_change_after == 0) return -1;

@@ -75,7 +75,7 @@ fun walk(root, rel, entries, errors, rules, with_modes)
                     walk(root, child_rel, entries, errors, rules, true)
                 else if kind == "file"
                     let info = permissions.info(child)
-                    entries[child_rel] = {kind: "file", size: info.size, mode: info.mode, protected: info.protected}
+                    entries[child_rel] = {kind: "file", size: info.size, mode: info.mode, protected: info.protected, mode_owned: info.mode_owned}
                 else
                     append(errors, child_rel)
             catch e

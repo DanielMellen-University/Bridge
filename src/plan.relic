@@ -33,11 +33,11 @@ fun plan(rows, source, dest, with_modes = false)
                 append(actions, {kind: "copy", path: p, shown: shown(p, k)})
         else if row.status == "changed"
             if with_modes
-                append(actions, {kind: "update", path: p, shown: p, mode: source.entries[p].mode, prior_mode: dest.entries[p].mode, protected: dest.entries[p].protected})
+                append(actions, {kind: "update", path: p, shown: p, mode: source.entries[p].mode, prior_mode: dest.entries[p].mode, protected: dest.entries[p].protected, mode_owned: dest.entries[p].mode_owned})
             else
                 append(actions, {kind: "update", path: p, shown: p})
         else if row.status == "permission-only" and with_modes
-            append(actions, {kind: "chmod", path: p, shown: p, mode: row.left_mode, prior_mode: row.right_mode, protected: dest.entries[p].protected})
+            append(actions, {kind: "chmod", path: p, shown: p, mode: row.left_mode, prior_mode: row.right_mode, protected: dest.entries[p].protected, mode_owned: dest.entries[p].mode_owned})
         else if row.status == "type-changed"
             append(actions, {kind: "conflict", path: p, shown: p})
     return actions

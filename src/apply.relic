@@ -70,6 +70,8 @@ fun permission_conflicts(dest_root, actions)
     for a in actions
         if "protected" in a and a.protected
             append(blocked, {path: a.path, reason: "destination has hard links or special bits"})
+        else if "mode_owned" in a and not a.mode_owned and a.mode != a.prior_mode
+            append(blocked, {path: a.path, reason: "changing permissions requires owning the destination"})
         else if a.kind == "copy" or a.kind == "mkdir"
             let kind = none
             try
