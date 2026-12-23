@@ -311,4 +311,12 @@ expect(ignore_sync_literal 0 "copy          show.txt\nsynced: 1 copied, 0 update
 expect_text(ignore_sync_literal ignore_scan_right/skip.txt "right bytes")
 expect_text(ignore_sync_literal ignore_scan_right/show.txt "only left")
 
+# An ignored directory is pruned, not just omitted from output.
+put(ignore_tree_s/cache/deep/a.txt "source")
+put(ignore_tree_d/cache/deep/a.txt "dest")
+put(ignore_tree_s/cache2/b.txt "included")
+expect(ignore_tree 0 "mkdir         cache2/\ncopy          cache2/b.txt\nsynced: 1 copied, 0 updated, 1 folder created\n" "" sync --ignore cache ignore_tree_s ignore_tree_d)
+expect_text(ignore_tree ignore_tree_d/cache/deep/a.txt "dest")
+expect_text(ignore_tree ignore_tree_d/cache2/b.txt "included")
+
 message(STATUS "bridge checks passed: ${checks}")
