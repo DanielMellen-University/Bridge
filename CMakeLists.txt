@@ -43,7 +43,8 @@ endfunction()
 relic_add_program(bridge_permissions_native tests/permissions_native.relic
   DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/permissions.relic"
           "${CMAKE_CURRENT_SOURCE_DIR}/src/scan.relic"
-          "${CMAKE_CURRENT_SOURCE_DIR}/src/ignore.relic")
+          "${CMAKE_CURRENT_SOURCE_DIR}/src/ignore.relic"
+          "${CMAKE_CURRENT_SOURCE_DIR}/src/compare.relic")
 bridge_use_permission_host(bridge_permissions_native)
 set(bridge_permissions_platform unsupported)
 if(UNIX)

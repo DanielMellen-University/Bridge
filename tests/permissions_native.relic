@@ -1,6 +1,7 @@
 use ../src/permissions
 use ../src/scan
 use ../src/ignore
+use ../src/compare
 use std/os
 
 let platform = os.args()[0]
@@ -129,3 +130,20 @@ if permissions.supported()
         fail("permission scanning neither refuses nor follows a listed symlink")
     if scan.root_problem(root + "/link", "test", true) == ""
         fail("permission scanning allowed a symlink root")
+
+
+if permissions.supported()
+    let base = os.args()[1]
+    let left = base + "/scan-s"
+    let right = base + "/scan-t"
+    let rules = [ignore.compile("link"), ignore.compile("excluded.txt")]
+    let s = scan.scan_filtered(left, rules, true)
+    let d = scan.scan_filtered(right, rules, true)
+    let errors = []
+    let legacy = compare.compare(left, right, s, d, errors)
+    let rows = compare.compare(left, right, s, d, errors, true)
+    if len(errors) != 0 or len(rows) != 1 or legacy[0].status != "same"
+        fail("mode-only classification must be opt in")
+    let row = rows[0]
+    if row.status != "permission-only" or row.left_mode != 416 or row.right_mode != 488
+        fail("identical bytes with different ordinary modes must be identified")
