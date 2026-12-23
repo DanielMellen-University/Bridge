@@ -1,6 +1,7 @@
 # Preservation is not resolution: only ordinary conflicting file
 # versions become archive candidates. No action changes either input.
 use two_way_plan
+use two_way_record
 
 fun classify(baseline_known, before, left, right)
     if not baseline_known
@@ -14,3 +15,16 @@ fun classify(baseline_known, before, left, right)
     if before.kind == "file" and left.kind == "absent" and right.kind == "file"
         return "right-version"
     return "unsupported"
+
+let DIRECTORY = ".bridge/log/conflicts"
+
+# Identities contain only hexadecimal components and colons. Two
+# separators frame them unambiguously; the rest is the original path.
+fun identity_input(pair, path) = pair.left + "\n" + pair.right + "\n" + path
+
+# Never interpolate an original path component into a destination.
+# The basename is portable ASCII, distinct per side and byte version.
+fun archive_name(side, identity, content)
+    if (side != "left" and side != "right") or not two_way_record.valid_digest(identity) or not two_way_record.valid_digest(content)
+        fail("invalid conflict archive identity")
+    return side + "-" + identity + "-" + content + ".copy"

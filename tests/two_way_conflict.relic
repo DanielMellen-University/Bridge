@@ -22,3 +22,19 @@ expect("same edit on both roots", two_way_conflict.classify(true, before, a, a),
 expect("single edit", two_way_conflict.classify(true, before, before, b), "not-conflict")
 expect("only deletion", two_way_conflict.classify(true, before, before, absent), "not-conflict")
 expect("incompatible object kinds", two_way_conflict.classify(true, before, a, dir), "unsupported")
+
+let path_hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+let content_a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+let content_b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+let left_copy = two_way_conflict.archive_name("left", path_hash, content_a)
+let right_copy = two_way_conflict.archive_name("right", path_hash, content_a)
+expect("left side visible in archive basename", left_copy, "left-" + path_hash + "-" + content_a + ".copy")
+expect("right side visible in archive basename", right_copy, "right-" + path_hash + "-" + content_a + ".copy")
+expect("same side changed bytes gets a different name", left_copy == two_way_conflict.archive_name("left", path_hash, content_b), false)
+expect("original path stays outside the basename", two_way_conflict.identity_input({left: "f:1", right: "f:2"}, "deep/file"), "f:1\nf:2\ndeep/file")
+let rejected = false
+try
+    two_way_conflict.archive_name("../left", path_hash, content_a)
+catch e
+    rejected = true
+expect("invented side cannot escape archive", rejected, true)
