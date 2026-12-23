@@ -368,4 +368,9 @@ file(MAKE_DIRECTORY "${TMP}/pe_d")
 expect(preview_into_empty 0 "copy          ch.txt\ncopy          new.txt\nmkdir         sub/\ncopy          sub/deep.txt\npreview: 3 to copy, 0 to update, 1 folder to create (nothing changed)\n" "" sync --preview pv_s pe_d)
 expect_missing(preview_into_empty pe_d/ch.txt)
 
+
+# Preview does not touch the source either.
+expect_text(preview_source_untouched pv_s/ch.txt "source\n")
+expect(preview_same_folder 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview pv_s pv_s)
+
 message(STATUS "bridge checks passed: ${checks}")
