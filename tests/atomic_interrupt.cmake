@@ -72,3 +72,19 @@ if(EXISTS "${TMP}/fresh/dst/deep/new.txt" OR EXISTS "${TMP}/fresh/dst/.bridge/la
 endif()
 run("${EXE}" 0 "resume nested fresh copy" "${TMP}/fresh/src" "${TMP}/fresh/dst")
 bytes("${TMP}/fresh/dst/deep/new.txt" "new full bytes")
+
+# After rename the first file is complete, but the second action has not
+# run and the previous baseline still describes the last completed sync.
+seed(data_boundary src dst before)
+interrupt(data-after-rename "stopped between completed data actions" "${src}" "${dst}")
+bytes("${dst}/a.txt" "a-complete-new")
+bytes("${dst}/z.txt" "z-old")
+bytes("${dst}/.bridge/last-sync.txt" "${before}")
+file(WRITE "${src}/a.txt" "a-newest")
+run("${EXE}" 0 "resume against the current source" "${src}" "${dst}")
+bytes("${dst}/a.txt" "a-newest")
+bytes("${dst}/z.txt" "z-complete-new")
+file(READ "${dst}/.bridge/last-sync.txt" after)
+if(after STREQUAL before OR after MATCHES "\\.bridge-stage-")
+  message(FATAL_ERROR "completion record is stale or includes abandoned staging")
+endif()
