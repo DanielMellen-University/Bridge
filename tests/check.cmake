@@ -192,7 +192,7 @@ endfunction()
 expect(sync_identical 0 "${first_sync}nothing to copy\n" "" sync same_a same_b)
 expect(sync_both_empty 0 "${first_sync}nothing to copy\n" "" sync empty_a empty_b)
 expect(sync_same_folder_twice 0 "${first_sync}nothing to copy\n" "" sync same_a same_a)
-expect(sync_trailing_slash 0 "${first_sync}nothing to copy\n" "" sync same_a/ same_b/)
+expect(sync_trailing_slash 0 "nothing to copy\n" "" sync same_a/ same_b/)
 
 # New files and changed files are copied, new nested folders are made,
 # empty folders are made, and a file only in dest stays.
@@ -215,7 +215,7 @@ expect_same_bytes(sync_one_way ow_s/bin.dat ow_d/bin.dat)
 expect_text(sync_one_way ow_s/a/ch.txt "source\n")
 
 # Running it again changes nothing.
-expect(sync_again 0 "${first_sync}nothing to copy\n" "" sync ow_s ow_d)
+expect(sync_again 0 "nothing to copy\n" "" sync ow_s ow_d)
 expect(sync_left_dest_only 1 "right-only    keep.txt\n1 difference: 0 only in left, 1 only in right, 0 changed, 0 type changed\n" "" scan ow_s ow_d)
 
 # A missing dest folder is created, with parents.
@@ -333,9 +333,9 @@ expect_text(preview_changes pv_d/keep.txt "keep\n")
 
 
 # Preview with nothing to do, and the --dry-run spelling.
-expect(preview_nothing 0 "${first_sync}preview: nothing to copy (nothing changed)\n" "" sync --preview same_a same_b)
-expect(preview_dry_run 0 "${first_sync}preview: nothing to copy (nothing changed)\n" "" sync --dry-run same_a same_b)
-expect(preview_empty 0 "${first_sync}preview: nothing to copy (nothing changed)\n" "" sync --preview empty_a empty_b)
+expect(preview_nothing 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview same_a same_b)
+expect(preview_dry_run 0 "preview: nothing to copy (nothing changed)\n" "" sync --dry-run same_a same_b)
+expect(preview_empty 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview empty_a empty_b)
 
 
 # Preview does not create a missing dest folder.
@@ -358,7 +358,7 @@ expect(preview_dest_is_file 3 "" "bridge: dest path 'sync_file.txt' is not a fol
 
 
 # Preview before "--" still allows dash folder names.
-expect(preview_dash_folder 0 "${first_sync}preview: nothing to copy (nothing changed)\n" "" sync --preview -- -ds -dd)
+expect(preview_dash_folder 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview -- -ds -dd)
 
 
 # Preview output is the plan sync then carries out.
@@ -369,13 +369,13 @@ put(pm_d/b.txt "old\n")
 expect(preview_matches_sync 0 "${first_sync}copy          a.txt\nupdate        b.txt\npreview: 1 to copy, 1 to update, 0 folders to create (nothing changed)\n" "" sync --preview pm_s pm_d)
 expect_missing(preview_matches_sync pm_d/a.txt)
 expect(preview_then_sync 0 "${first_sync}copy          a.txt\nupdate        b.txt\nsynced: 1 copied, 1 updated, 0 folders created\n" "" sync pm_s pm_d)
-expect(preview_after_sync 0 "${first_sync}preview: nothing to copy (nothing changed)\n" "" sync --preview pm_s pm_d)
+expect(preview_after_sync 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview pm_s pm_d)
 
 
 # A repeated preview flag is accepted, and preview ignores dest-only files.
-expect(preview_repeated_flag 0 "${first_sync}preview: nothing to copy (nothing changed)\n" "" sync --preview --preview pm_s pm_d)
+expect(preview_repeated_flag 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview --preview pm_s pm_d)
 put(pm_d/extra.txt "extra\n")
-expect(preview_dest_only 0 "${first_sync}preview: nothing to copy (nothing changed)\n" "" sync --preview pm_s pm_d)
+expect(preview_dest_only 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview pm_s pm_d)
 expect_text(preview_dest_only pm_d/extra.txt "extra\n")
 
 
@@ -477,8 +477,8 @@ expect_text(ignore_nested_cache_preserved ignore_wild_d/logs/deep/cache/state.bi
 expect_text(ignore_neighbor_copied ignore_wild_d/logs/deep/keep.txt "copy")
 
 # Preview uses the same rules, in either leading flag order, without writes.
-expect(ignore_preview_first 0 "${first_sync}preview: nothing to copy (nothing changed)\n" "" sync --preview --ignore skip.txt ignore_scan_left ignore_scan_right)
-expect(ignore_preview_second 0 "${first_sync}preview: nothing to copy (nothing changed)\n" "" sync --ignore skip.txt --dry-run ignore_scan_left ignore_scan_right)
+expect(ignore_preview_first 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview --ignore skip.txt ignore_scan_left ignore_scan_right)
+expect(ignore_preview_second 0 "preview: nothing to copy (nothing changed)\n" "" sync --ignore skip.txt --dry-run ignore_scan_left ignore_scan_right)
 expect_text(ignore_preview_stays_read_only ignore_scan_right/skip.txt "right bytes")
 
 # A source spelling that survives a case-sensitive ignore rule must not
@@ -604,5 +604,20 @@ expect(record_is_folder 3 "" "bridge: last-sync record 'ls_dir_d/.bridge/last-sy
 put(ls_d/.bridge/last-sync.txt "bridge-last-sync 1\nchecksum 483e7b28\n")
 expect(record_empty_loads 0 "copy          new.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync ls_s ls_d)
 expect_text(record_empty_loads ls_d/new.txt "new\n")
+
+# The sync above wrote a record holding both sides' states, including
+# the dest-only file as known on the right and absent on the left.
+expect_text(record_written ls_d/.bridge/last-sync.txt "bridge-last-sync 1\n-\tf:5:840ab20e\tkeep.txt\nf:4:6daa25f9\tf:4:6daa25f9\tnew.txt\nchecksum b0decbd7\n")
+expect(record_second_sync_quiet 0 "nothing to copy\n" "" sync ls_s ls_d)
+expect(record_scan_ignores_record 1 "right-only    keep.txt\n1 difference: 0 only in left, 1 only in right, 0 changed, 0 type changed\n" "" scan ls_s ls_d)
+
+# Preview never writes the record or its folder.
+file(MAKE_DIRECTORY "${TMP}/pvrec_s" "${TMP}/pvrec_d")
+put(pvrec_s/a.txt "a\n")
+expect(record_preview_note 0 "${first_sync}copy          a.txt\npreview: 1 to copy, 0 to update, 0 folders to create (nothing changed)\n" "" sync --preview pvrec_s pvrec_d)
+expect_missing(record_preview_writes_nothing pvrec_d/.bridge)
+expect(record_preview_then_sync 0 "${first_sync}copy          a.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync pvrec_s pvrec_d)
+expect_dir(record_sync_creates_folder pvrec_d/.bridge)
+expect_missing(record_temp_left_behind pvrec_d/.bridge/last-sync.txt.tmp)
 
 message(STATUS "bridge checks passed: ${checks}")
