@@ -95,3 +95,16 @@ if permissions.supported()
         refused_mkdir = true
     if not refused_mkdir or permissions.kind(base + "/dir/child") != "missing"
         fail("native mkdir traversed the linked fixture directory")
+    let info = permissions.info(regular)
+    if info.size != 10 or info.mode != 416 or info.protected
+        fail("regular permission metadata disagrees with fixture")
+    let hard = base + "/hard-alias"
+    if not permissions.info(hard).protected
+        fail("hard-linked destination must be marked protected")
+    let refused_hardlink = false
+    try
+        permissions.write(hard, "blocked", 416, false)
+    catch e
+        refused_hardlink = true
+    if not refused_hardlink or permissions.read(base + "/hard-original") != "fixture hardlink bytes"
+        fail("permission-aware copy through a hard link changed another name")

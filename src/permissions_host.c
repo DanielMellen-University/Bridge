@@ -126,6 +126,25 @@ static int path_kind(rl_ctx *cx, rl_value args, rl_value *out) {
     *out = rl_str_new(kind, strlen(kind));
     return RL_OK;
 }
+static void map_field(rl_value map, const char *name, rl_value value) {
+    rl_value key = rl_str_new(name, strlen(name));
+    rl_map_set((rl_map *)map.u.o, (rl_str *)key.u.o, value);
+    rl_release(key);
+}
+
+static int regular_info(rl_ctx *cx, rl_value args, rl_value *out) {
+    const rl_str *path = path_arg(cx, args);
+    struct stat st;
+    if (!path) return RL_ERR;
+    if (inspect_path(path, &st) != 0 || !S_ISREG(st.st_mode))
+        return rl_fail(cx, "cannot inspect regular file metadata without following links");
+    *out = rl_map_new();
+    map_field(*out, "size", rl_int((long long)st.st_size));
+    map_field(*out, "mode", rl_int((long long)(st.st_mode & 0777)));
+    map_field(*out, "protected", rl_bool((st.st_mode & 07000) || st.st_nlink != 1));
+    return RL_OK;
+}
+
 static int path_mode(rl_ctx *cx, rl_value args, rl_value *out) {
     const rl_str *path = path_arg(cx, args);
     struct stat st;
@@ -404,6 +423,13 @@ static int bridge_host_call(rl_ctx *cx, rl_fun *self, int argc,
     if (argc == 2 && named(argv[0], "bridge_permissions_mkdir")) {
 #if defined(BRIDGE_POSIX_MODES)
         return make_directory(cx, argv[1], out);
+#else
+        return rl_fail(cx, "file permissions are unsupported");
+#endif
+    }
+    if (argc == 2 && named(argv[0], "bridge_permissions_info")) {
+#if defined(BRIDGE_POSIX_MODES)
+        return regular_info(cx, argv[1], out);
 #else
         return rl_fail(cx, "file permissions are unsupported");
 #endif

@@ -23,3 +23,7 @@ fun list(path) = host_call("bridge_permissions_list", [path])
 
 # New destination folders stay on a descriptor-walked no-follow path.
 fun mkdir(path) = host_call("bridge_permissions_mkdir", [path])
+
+# Size and mode come from the same no-follow stat snapshot. Existing
+# hard-linked and special-mode destinations are not safe mode targets.
+fun info(path) = host_call("bridge_permissions_info", [path])
