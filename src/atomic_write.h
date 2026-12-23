@@ -1,0 +1,17 @@
+#ifndef BRIDGE_ATOMIC_WRITE_H
+#define BRIDGE_ATOMIC_WRITE_H
+#include <stddef.h>
+
+struct bridge_write_options {
+    int mode;     /* -1 preserves an update's ordinary mode, or uses umask for new data. */
+    int fresh;    /* Never replace an existing name on a create action. */
+    void (*checkpoint)(const char *phase, void *cookie);
+    void *cookie;
+};
+
+/* A failed operation never installs incomplete bytes. After installation,
+ * directory durability failures are reported without advancing the record. */
+int bridge_atomic_write(const char *root, const char *relative, const char *bytes,
+                        size_t length, const struct bridge_write_options *options);
+int bridge_atomic_mkdir(const char *root, const char *relative);
+#endif
