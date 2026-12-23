@@ -786,19 +786,31 @@ put(kind_s/t.txt/inner.txt "inner\n")
 expect(record_kind_preview 1 "conflict      t.txt (changed-left)\ncopy          t.txt/inner.txt (new-left)\npreview: stopped by 1 conflict (nothing changed)\n" "" sync --preview kind_s kind_d)
 expect(record_kind_conflict 1 "" "bridge: conflict at t.txt: a file on one side and a folder on the other\nbridge: sync stopped and copied nothing\nbridge: last-sync record was not updated\n" sync kind_s kind_d)
 
-# Paths with spaces and a tab survive the record round trip.
+# Paths with spaces survive the record round trip everywhere, and a
+# tab in a path does too where the filesystem allows one in a name.
+# Windows forbids control characters in file names, tab included, so
+# the tab fixture only runs where it can be created.
 file(MAKE_DIRECTORY "${TMP}/tab_s" "${TMP}/tab_d")
 put("tab_s/my file.txt" "spaced\n")
-put("tab_s/a\tb.txt" "tabbed\n")
-expect(record_tab_first 0 "${first_sync}copy          a\tb.txt\ncopy          my file.txt\nsynced: 2 copied, 0 updated, 0 folders created\n" "" sync tab_s tab_d)
-file(READ "${TMP}/tab_d/.bridge/last-sync.txt" tab_record)
-string(FIND "${tab_record}" "a\\tb.txt" tab_escaped_at)
-if(tab_escaped_at EQUAL -1)
-  message(FATAL_ERROR "record_tab_escaped: tab path is not escaped in the record")
+if(NOT WIN32)
+  put("tab_s/a\tb.txt" "tabbed\n")
+  expect(record_tab_first 0 "${first_sync}copy          a\tb.txt\ncopy          my file.txt\nsynced: 2 copied, 0 updated, 0 folders created\n" "" sync tab_s tab_d)
+  file(READ "${TMP}/tab_d/.bridge/last-sync.txt" tab_record)
+  string(FIND "${tab_record}" "a\\tb.txt" tab_escaped_at)
+  if(tab_escaped_at EQUAL -1)
+    message(FATAL_ERROR "record_tab_escaped: tab path is not escaped in the record")
+  endif()
+else()
+  expect(record_tab_first 0 "${first_sync}copy          my file.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync tab_s tab_d)
 endif()
 expect(record_tab_second 0 "nothing to copy\n" "" sync tab_s tab_d)
-put("tab_s/a\tb.txt" "tabbed again\n")
-expect(record_tab_changed 0 "update        a\tb.txt (changed-left)\nsynced: 0 copied, 1 updated, 0 folders created\n" "" sync tab_s tab_d)
+if(NOT WIN32)
+  put("tab_s/a\tb.txt" "tabbed again\n")
+  expect(record_tab_changed 0 "update        a\tb.txt (changed-left)\nsynced: 0 copied, 1 updated, 0 folders created\n" "" sync tab_s tab_d)
+else()
+  put("tab_s/my file.txt" "spaced again\n")
+  expect(record_tab_changed 0 "update        my file.txt (changed-left)\nsynced: 0 copied, 1 updated, 0 folders created\n" "" sync tab_s tab_d)
+endif()
 
 # Deleting the record is the recovery path: the next sync is a
 # first sync again and writes a fresh record.
