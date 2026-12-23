@@ -343,4 +343,9 @@ put(ignore_union_r/keep.md "left")
 put(ignore_union.txt "/noisy/\n")
 expect(ignore_union 0 "no differences\n" "" scan --ignore "*.tmp" --ignore-file ignore_union.txt --ignore omit.md ignore_union_l ignore_union_r)
 
+# Options stay before positional operands. "--" still protects folder names.
+expect(ignore_before_end_options 0 "no differences\n" "" scan --ignore f.txt -- -dash_a -dash_b)
+expect(ignore_option_missing 2 "" "bridge: --ignore needs a pattern for scan\n${usage}" scan --ignore)
+expect(ignore_file_option_missing 2 "" "bridge: --ignore-file needs a file path for sync\n${usage}" sync --ignore-file -- -ds -dd)
+
 message(STATUS "bridge checks passed: ${checks}")
