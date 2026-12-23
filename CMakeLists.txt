@@ -249,3 +249,10 @@ if(BRIDGE_POSIX_MODES_AVAILABLE OR WIN32)
     -DTMP=${CMAKE_CURRENT_BINARY_DIR}/two-way-native
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/two_way_roots.cmake)
 endif()
+
+if(WIN32 OR (BRIDGE_POSIX_MODES_AVAILABLE AND TARGET OpenSSL::Crypto))
+  add_test(NAME bridge_two_way_cli
+    COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge>
+    -DTMP=${CMAKE_CURRENT_BINARY_DIR}/two-way-cli
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/two_way_cli.cmake)
+endif()
