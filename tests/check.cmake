@@ -333,4 +333,14 @@ expect(ignore_file_crlf 0 "no differences\n" "" scan --ignore-file "ignore rules
 put(ignore_bad_list.txt "# comment\n\n../bad\n")
 expect(ignore_file_line_number 2 "" "bridge: ignore file 'ignore_bad_list.txt' line 3: dot path components are not supported\n${usage}" scan --ignore-file ignore_bad_list.txt ignore_scan_left ignore_scan_right)
 
+# Repeated options and file rules form a union on both roots.
+put(ignore_union_l/a.tmp "left")
+put(ignore_union_l/noisy/deep.txt "left")
+put(ignore_union_l/omit.md "left")
+put(ignore_union_l/keep.md "left")
+put(ignore_union_r/omit.md "destination")
+put(ignore_union_r/keep.md "left")
+put(ignore_union.txt "/noisy/\n")
+expect(ignore_union 0 "no differences\n" "" scan --ignore "*.tmp" --ignore-file ignore_union.txt --ignore omit.md ignore_union_l ignore_union_r)
+
 message(STATUS "bridge checks passed: ${checks}")
