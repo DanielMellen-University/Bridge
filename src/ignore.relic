@@ -21,7 +21,7 @@ fun segment(pattern, name)
     let star = -1
     let next_name = 0
     while n < len(name)
-        if p < len(pattern) and pattern[p] != "*" and pattern[p] == name[n]
+        if p < len(pattern) and pattern[p] != "*" and (pattern[p] == "?" or pattern[p] == name[n])
             p = p + 1
             n = n + 1
         else if p < len(pattern) and pattern[p] == "*"
