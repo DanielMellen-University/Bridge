@@ -3,6 +3,7 @@ use ../src/scan
 use ../src/ignore
 use ../src/compare
 use ../src/report
+use ../src/plan
 use std/os
 
 let platform = os.args()[0]
@@ -154,3 +155,8 @@ if permissions.supported()
     let summary = report.summary(report.counts(rows))
     if summary != "1 difference: 0 only in left, 0 only in right, 0 changed, 0 type changed, 1 permission-only"
         fail("scan must count mode-only differences")
+    let actions = plan.plan(rows, s, d, true)
+    if len(actions) != 1 or actions[0].kind != "chmod" or actions[0].mode != 416 or actions[0].prior_mode != 488
+        fail("mirror planning must change only the destination mode for identical bytes")
+    if len(plan.plan(rows, s, d)) != 0
+        fail("mode-only rows should not mutate content-only plans")
