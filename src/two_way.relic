@@ -271,6 +271,10 @@ fun preserve_conflicts(left, right, proposal, preview)
     let retention = two_way_conflict.plan(proposal, two_way_io.digest)
     show_preservation(proposal, retention)
     if preview
+        if len(retention.copies) > 0
+            for entry in two_way_conflict_store.preflight(right, retention)
+                if entry.expected == "existing"
+                    print("already verified: " + two_way_conflict_store.archive_path(entry.item))
         print("preview: no copies written and no sync changes applied")
         return 1
     if len(retention.copies) == 0
