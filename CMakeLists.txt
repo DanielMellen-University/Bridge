@@ -89,7 +89,7 @@ endfunction()
 
 function(bridge_use_permission_host target)
   bridge_use_digest(${target})
-  target_sources(${target} PRIVATE src/permissions_host.c src/atomic_bindings.c src/log_bindings.c src/two_way_host.c
+  target_sources(${target} PRIVATE src/permissions_host.c src/atomic_bindings.c src/log_bindings.c src/two_way_host.c src/trash_recovery.c
     src/log_clock.c ${BRIDGE_ATOMIC_FILES})
   if(WIN32)
     target_link_libraries(${target} PRIVATE advapi32)
@@ -316,7 +316,8 @@ target_include_directories(bridge_trash_native PRIVATE src)
 add_test(NAME bridge_trash_native COMMAND bridge_trash_native)
 
 if(BRIDGE_POSIX_MODES_AVAILABLE OR WIN32)
-  add_executable(bridge_trash_vault_native tests/trash_vault_native.c ${BRIDGE_ATOMIC_FILES})
+  add_executable(bridge_trash_vault_native tests/trash_vault_native.c src/trash_recovery.c ${BRIDGE_ATOMIC_FILES})
+  bridge_use_digest(bridge_trash_vault_native)
   target_include_directories(bridge_trash_vault_native PRIVATE src)
   if(BRIDGE_POSIX_MODES_AVAILABLE)
     target_compile_definitions(bridge_trash_vault_native PRIVATE BRIDGE_POSIX_MODES=1)

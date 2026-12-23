@@ -1,4 +1,7 @@
 #include "trash_native.h"
+#include "trash_recovery.h"
+#include "two_way_digest.h"
+#include <stdio.h>
 #include "atomic_write.h"
 #include "two_way_native.h"
 #include <stdlib.h>
@@ -30,5 +33,27 @@ int main(int argc, char **argv) {
     int correct = n == 9 && !memcmp(bytes, "recovered", n);
     free(bytes);
     if (!correct) return 8;
+    if (!bridge_digest_supported()) return 0;
+    char digest[BRIDGE_DIGEST_HEX_LENGTH + 1], description[256];
+    const char *original = "original.txt", *bytes_to_keep = "recovered";
+    if (bridge_digest_hex(bytes_to_keep, 9, digest) != 0) return 10;
+    int count = snprintf(description, sizeof description, "bridge-trash 1\nkind file\npath original.txt\nsize 9\nsha256 %s\n", digest);
+    if (count < 0 || (size_t)count >= sizeof description) return 11;
+    struct bridge_write_options ordinary = options;
+    ordinary.owner_private = 0;
+    if (bridge_atomic_write(argv[1], original, bytes_to_keep, 9, &ordinary) != BRIDGE_WRITE_OK) return 12;
+    if (bridge_trash_release(argv[1], original, PAYLOAD, bytes_to_keep, 9, RECEIPT,
+                             description, (size_t)count) != BRIDGE_WRITE_ARCHIVE ||
+        bridge_atomic_kind(argv[1], original) != 1) return 13;
+    const char *receipt = BRIDGE_TRASH_PATH_PREFIX "20261223T123456.123456789Z-0123456789abcdee.path";
+    const char *payload = BRIDGE_TRASH_PATH_PREFIX "20261223T123456.123456789Z-0123456789abcdee.payload";
+    if (bridge_atomic_write(argv[1], receipt, description, (size_t)count, &options) != BRIDGE_WRITE_OK ||
+        bridge_trash_release(argv[1], original, payload, bytes_to_keep, 9, receipt,
+                             description, (size_t)count) != BRIDGE_WRITE_ARCHIVE ||
+        bridge_atomic_kind(argv[1], original) != 1) return 14;
+    if (bridge_atomic_write(argv[1], payload, bytes_to_keep, 9, &options) != BRIDGE_WRITE_OK ||
+        bridge_trash_release(argv[1], original, payload, bytes_to_keep, 9, receipt,
+                             description, (size_t)count) != BRIDGE_WRITE_OK ||
+        bridge_atomic_kind(argv[1], original) != 0) return 15;
     return 0;
 }
