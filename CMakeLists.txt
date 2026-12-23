@@ -304,3 +304,9 @@ if(WIN32 OR (BRIDGE_POSIX_MODES_AVAILABLE AND TARGET OpenSSL::Crypto))
     -DTMP=${CMAKE_CURRENT_BINARY_DIR}/conflict-copy-interrupt
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/conflict_interrupt.cmake)
 endif()
+
+relic_add_program(bridge_trash_plan tests/trash_plan.relic
+  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/trash_receipt.relic"
+          "${CMAKE_CURRENT_SOURCE_DIR}/src/two_way_record.relic")
+add_test(NAME bridge_trash_plan
+  COMMAND ${CMAKE_COMMAND} -E env RELIC_LEAK_CHECK=1 $<TARGET_FILE:bridge_trash_plan>)

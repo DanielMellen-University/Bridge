@@ -1,0 +1,29 @@
+use std/os
+use ../src/record
+use ../src/trash_receipt
+
+fun expect(label, actual, expected)
+    if actual != expected
+        eprint(label + ": expected " + str(expected) + ", got " + str(actual))
+        os.exit(1)
+
+let hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+let path = "nested/f\to\n"
+expect("file receipt records relative path, size and digest",
+    trash_receipt.encode(path, "file", 3, hash, record.escape_path),
+    "bridge-trash 1\nkind file\npath nested/f\\to\\n\nsize 3\nsha256 " + hash + "\n")
+expect("empty directories retain their relative path without a payload",
+    trash_receipt.encode("nested/empty", "dir", 0, "-", record.escape_path),
+    "bridge-trash 1\nkind dir\npath nested/empty\nsize 0\nsha256 -\n")
+let rejected = false
+try
+    trash_receipt.encode("../outside", "file", 3, hash, record.escape_path)
+catch e
+    rejected = true
+expect("unsafe relative path cannot become a receipt", rejected, true)
+rejected = false
+try
+    trash_receipt.encode("bad", "file", 3, "weak", record.escape_path)
+catch e
+    rejected = true
+expect("weak fingerprint does not enter a recovery receipt", rejected, true)
