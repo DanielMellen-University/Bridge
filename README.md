@@ -68,7 +68,7 @@ update        2026/trip.jpg
 synced: 1 copied, 1 updated, 1 folder created
 ```
 
-When DEST already has everything, it prints `nothing to copy`. Running sync again after a successful sync changes nothing.
+When DEST already has everything, it prints `nothing to copy`. Running sync again after a successful sync changes nothing. Add `--preview` to see the plan first, as described below.
 
 If a path is a file on one side and a folder on the other, sync reports each such conflict, copies nothing and exits 1. If a path cannot be read, sync stops before writing anything and exits 3. If a file cannot be written to DEST, the other changes still run, the files that failed are listed and sync exits 3.
 
