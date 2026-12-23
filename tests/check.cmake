@@ -15,8 +15,8 @@ function(expect label code want_out want_err)
   set(checks ${checks} PARENT_SCOPE)
 endfunction()
 
-set(usage "usage: bridge scan LEFT RIGHT\n       bridge sync SOURCE DEST\n       bridge --help\n       bridge --version\n")
-set(help "bridge 0.1.0: keep two folders the same\n\n${usage}\ncommands:\n  scan LEFT RIGHT   list the paths that differ between LEFT and RIGHT\n  sync SOURCE DEST  copy new and changed files from SOURCE to DEST\n")
+set(usage "usage: bridge scan [--ignore PATTERN] [--ignore-file FILE] LEFT RIGHT\n       bridge sync [--ignore PATTERN] [--ignore-file FILE] SOURCE DEST\n       bridge --help\n       bridge --version\n")
+set(help "bridge 0.1.0: keep two folders the same\n\n${usage}\ncommands:\n  scan LEFT RIGHT   list the paths that differ between LEFT and RIGHT\n  sync SOURCE DEST  copy new and changed files from SOURCE to DEST\n\nignore options (repeat before the folder names):\n  --ignore PATTERN  skip a path pattern in both folders\n  --ignore-file FILE  read one skip pattern per line\n")
 
 expect(no_args 0 "${help}" "")
 expect(help 0 "${help}" "" --help)
