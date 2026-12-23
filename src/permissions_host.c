@@ -154,6 +154,43 @@ static int open_regular(const rl_str *path, int flags, struct stat *st) {
     return fd;
 }
 
+static int read_regular(rl_ctx *cx, rl_value args, rl_value *out) {
+    const rl_str *path = path_arg(cx, args);
+    struct stat st;
+    int fd;
+    char chunk[8192], *data = NULL;
+    size_t used = 0, cap = 0;
+    if (!path) return RL_ERR;
+    fd = open_regular(path, O_RDONLY, &st);
+    if (fd < 0) return rl_fail(cx, "cannot open regular file without following links");
+    for (;;) {
+        ssize_t got = read(fd, chunk, sizeof chunk);
+        size_t total;
+        if (got < 0 && errno == EINTR) continue;
+        if (got < 0 || (size_t)got > (size_t)-1 - used) goto fail;
+        if (!got) break;
+        total = used + (size_t)got;
+        if (total > cap) {
+            const size_t bigger = cap <= (size_t)-1 / 2 ? cap * 2 : total;
+            char *next;
+            cap = bigger > total ? bigger : total;
+            next = realloc(data, cap);
+            if (!next) goto fail;
+            data = next;
+        }
+        memcpy(data + used, chunk, (size_t)got);
+        used = total;
+    }
+    close(fd);
+    *out = rl_str_new(data ? data : "", used);
+    free(data);
+    return RL_OK;
+fail:
+    close(fd);
+    free(data);
+    return rl_fail(cx, "cannot read regular file bytes");
+}
+
 static int ordinary_mode(rl_value value) {
     return value.k == RL_INT && value.u.i >= 0 && value.u.i <= 0777;
 }
@@ -219,6 +256,13 @@ static int bridge_host_call(rl_ctx *cx, rl_fun *self, int argc,
     if (argc == 2 && named(argv[0], "bridge_permissions_set")) {
 #if defined(BRIDGE_POSIX_MODES)
         return set_path_mode(cx, argv[1], out);
+#else
+        return rl_fail(cx, "file permissions are unsupported");
+#endif
+    }
+    if (argc == 2 && named(argv[0], "bridge_permissions_read")) {
+#if defined(BRIDGE_POSIX_MODES)
+        return read_regular(cx, argv[1], out);
 #else
         return rl_fail(cx, "file permissions are unsupported");
 #endif

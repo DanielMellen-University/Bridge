@@ -51,3 +51,12 @@ if permissions.supported()
             fail("native setter accepted an unsafe path or non-ordinary mode")
     if permissions.mode(regular) != 416
         fail("invalid native requests changed the protected mode")
+    if permissions.read(regular) != "test bytes"
+        fail("descriptor read changed file contents")
+    let blocked = false
+    try
+        permissions.read(base + "/link/file")
+    catch e
+        blocked = true
+    if not blocked
+        fail("descriptor read followed a linked directory")
