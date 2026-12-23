@@ -284,15 +284,51 @@ static int ordinary_mode(rl_value value) {
     return value.k == RL_INT && value.u.i >= 0 && value.u.i <= 0777;
 }
 
+#if defined(BRIDGE_TEST_MODE_DENIAL)
+static long long deny_mode_change_after;
+#endif
+
+static int safe_mode_target(const struct stat *st) {
+    return S_ISREG(st->st_mode) && st->st_nlink == 1 && !(st->st_mode & 07000);
+}
+
+static int mode_matches_fd(int fd, mode_t mode) {
+    struct stat current;
+    return fstat(fd, &current) == 0 && safe_mode_target(&current) &&
+           (current.st_mode & 0777) == mode;
+}
+
+/* A real (possibly no-op) chmod verifies authority and filesystem support.
+ * The failure injection is available only in the native fixture binary. */
+static int checked_fchmod(int fd, mode_t mode, int may_widen) {
+    struct stat current;
+    if (fstat(fd, &current) != 0 || !safe_mode_target(&current)) return -1;
+    if (!may_widen && (mode & ~(current.st_mode & 0777))) return -1;
+#if defined(BRIDGE_TEST_MODE_DENIAL)
+    if (deny_mode_change_after > 0 && --deny_mode_change_after == 0) return -1;
+#endif
+    if (fchmod(fd, mode) != 0) return -1;
+    return mode_matches_fd(fd, mode) ? 0 : -1;
+}
+
 static int set_mode_fd(int fd, mode_t mode) {
-    struct stat current, after;
-    /* Recheck this descriptor after a byte write, not the pre-write
-     * snapshot. Never set special bits or change a linked target. */
-    if (fstat(fd, &current) != 0 || !S_ISREG(current.st_mode)) return -1;
-    if ((current.st_mode & 07000) || current.st_nlink != 1) return -1;
+    struct stat current;
+    /* Never set special bits or change a linked target. */
+    if (fstat(fd, &current) != 0 || !safe_mode_target(&current)) return -1;
     if ((current.st_mode & 0777) == mode) return 0;
-    if (fchmod(fd, mode) != 0 || fstat(fd, &after) != 0) return -1;
-    return (after.st_mode & 0777) == mode ? 0 : -1;
+    return checked_fchmod(fd, mode, 1);
+}
+
+static int prepare_write_mode(int fd, mode_t wanted, mode_t *prepared) {
+    struct stat current;
+    mode_t original;
+    if (fstat(fd, &current) != 0 || !safe_mode_target(&current)) return -1;
+    original = current.st_mode & 0777;
+    *prepared = original & wanted;
+    if (original == wanted) return 0;
+    /* Do not expose existing bytes to new readers or executors. Tighten
+     * first if needed, or probe chmod using unchanged bits before writing. */
+    return checked_fchmod(fd, *prepared, 0);
 }
 
 static int set_path_mode(rl_ctx *cx, rl_value args, rl_value *out) {
@@ -335,6 +371,7 @@ static int write_regular(rl_ctx *cx, rl_value args, rl_value *out) {
     const rl_list *list = arg_list(args, 4);
     const rl_str *path, *bytes;
     struct stat st;
+    mode_t desired, prepared;
     size_t used = 0;
     int fd, fresh;
     if (!list || list->items[1].k != RL_STR || !ordinary_mode(list->items[2]) || list->items[3].k != RL_BOOL)
@@ -345,7 +382,8 @@ static int write_regular(rl_ctx *cx, rl_value args, rl_value *out) {
     fresh = list->items[3].u.b;
     fd = fresh ? create_regular(path, &st) : open_regular(path, O_WRONLY, &st);
     if (fd < 0) return rl_fail(cx, "cannot open destination safely for a permission-aware copy");
-    if ((st.st_mode & 07000) || st.st_nlink != 1) goto fail;
+    desired = (mode_t)list->items[2].u.i;
+    if (prepare_write_mode(fd, desired, &prepared) != 0) goto fail;
     if (!fresh && ftruncate(fd, 0) != 0) goto fail;
     while (used < bytes->len) {
         size_t remaining = bytes->len - used;
@@ -354,7 +392,11 @@ static int write_regular(rl_ctx *cx, rl_value args, rl_value *out) {
         if (wrote <= 0) goto fail;
         used += (size_t)wrote;
     }
-    if (set_mode_fd(fd, (mode_t)list->items[2].u.i) != 0) goto fail;
+    if (fstat(fd, &st) != 0 || st.st_size < 0 ||
+        (unsigned long long)st.st_size != bytes->len ||
+        !mode_matches_fd(fd, prepared)) goto fail;
+    if (prepared != desired && set_mode_fd(fd, desired) != 0) goto fail;
+    if (!mode_matches_fd(fd, desired)) goto fail;
     if (close(fd) != 0) return rl_fail(cx, "cannot finish permission-aware file copy");
     *out = rl_none();
     return RL_OK;
@@ -435,6 +477,16 @@ static int bridge_host_call(rl_ctx *cx, rl_fun *self, int argc,
         return rl_fail(cx, "file permissions are unsupported");
 #endif
     }
+#if defined(BRIDGE_POSIX_MODES) && defined(BRIDGE_TEST_MODE_DENIAL)
+    if (argc == 2 && named(argv[0], "bridge_test_deny_mode_after")) {
+        const rl_list *list = arg_list(argv[1], 1);
+        if (!list || list->items[0].k != RL_INT || list->items[0].u.i < 1)
+            return rl_fail(cx, "mode denial fixture takes positive call number");
+        deny_mode_change_after = list->items[0].u.i;
+        *out = rl_none();
+        return RL_OK;
+    }
+#endif
     if (!rl_builtin("host_call", &fallback))
         return rl_fail(cx, "Relic host_call is unavailable");
     status = rl_call(cx, fallback, argc, argv, out);

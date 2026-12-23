@@ -81,6 +81,25 @@ if permissions.supported()
     permissions.write(created, "short", 416, false)
     if permissions.read(created) != "short" or permissions.mode(created) != 416
         fail("permission-aware replacement must truncate and apply the new mode")
+    host_call("bridge_test_deny_mode_after", [1])
+    let denied = false
+    try
+        permissions.write(created, "must not replace old bytes", 488, false)
+    catch e
+        denied = true
+    if not denied or permissions.read(created) != "short" or permissions.mode(created) != 416
+        fail("a denied destination mode must leave previous bytes and mode intact")
+    host_call("bridge_test_deny_mode_after", [2])
+    let widen_denied = false
+    try
+        permissions.write(created, "new but still restricted", 488, false)
+    catch e
+        widen_denied = true
+    if not widen_denied or permissions.read(created) != "new but still restricted" or permissions.mode(created) != 416
+        fail("failed final widening must not grant new access to the replacement")
+    permissions.write(created, "read-only update", 288, false)  # 0440
+    if permissions.read(created) != "read-only update" or permissions.mode(created) != 288
+        fail("a checked descriptor must still write after its ordinary mode removes write bits")
     let names = permissions.list(base + "/dir")
     if len(names) != 1 or names[0] != "file"
         fail("native listing must exclude dot entries and preserve listed names")

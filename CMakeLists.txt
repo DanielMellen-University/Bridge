@@ -72,6 +72,7 @@ relic_add_program(bridge_permissions_native tests/permissions_native.relic
           "${CMAKE_CURRENT_SOURCE_DIR}/src/plan.relic"
           "${CMAKE_CURRENT_SOURCE_DIR}/src/apply.relic")
 bridge_use_permission_host(bridge_permissions_native)
+target_compile_definitions(bridge_permissions_native PRIVATE BRIDGE_TEST_MODE_DENIAL=1)
 set(bridge_permissions_platform unsupported)
 if(BRIDGE_POSIX_MODES_AVAILABLE)
   set(bridge_permissions_platform posix)
