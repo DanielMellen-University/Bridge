@@ -439,6 +439,12 @@ done:
     return result;
 }
 
+static int private_conflict_directory(int fd) {
+    struct stat st;
+    return fstat(fd, &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid == geteuid() &&
+           !(st.st_mode & 077) && !protected_acl(fd);
+}
+
 int bridge_atomic_write(const char *root, const char *relative, const char *bytes,
                         size_t length, const struct bridge_write_options *opts) {
     char *copy;
@@ -450,10 +456,17 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
     mode_t wanted = 0;
     size_t at = 0;
     if (!root[0] || !bridge_atomic_relative(relative, 0) || opts->mode < -1 || opts->mode > 0777) return -1;
+    const int conflict = opts->owner_private == BRIDGE_CONFLICT_PRIVATE_WRITE;
+    if (conflict && (!opts->fresh || opts->expected || opts->mode != 0600 ||
+                     !bridge_conflict_path_ok(relative))) return BRIDGE_WRITE_ERROR;
     copy = strdup(relative);
     if (!copy) return -1;
     parent = target_parent(root, copy, &leaf);
     if (parent < 0) goto free_copy;
+    if (conflict && !private_conflict_directory(parent)) {
+        result = BRIDGE_WRITE_METADATA;
+        goto close_parent;
+    }
     if (!opts->fresh) {
         result = check_update(parent, leaf, &prior, &old, opts->expected != NULL);
         if (result != BRIDGE_WRITE_OK) goto close_parent;
@@ -556,12 +569,6 @@ done:
     if (state >= 0) close(state);
     close(dest);
     return log;
-}
-
-static int private_conflict_directory(int fd) {
-    struct stat st;
-    return fstat(fd, &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid == geteuid() &&
-           !(st.st_mode & 077) && !protected_acl(fd);
 }
 
 int bridge_conflict_private(const char *root, int create) {

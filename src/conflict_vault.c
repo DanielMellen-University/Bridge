@@ -16,3 +16,8 @@ int bridge_conflict_name_ok(const char *name) {
     return digest(name + at) && name[at + 64] == '-' &&
            digest(name + at + 65) && !strcmp(name + at + 129, ".copy");
 }
+
+int bridge_conflict_path_ok(const char *relative) {
+    const size_t n = sizeof BRIDGE_CONFLICT_PATH_PREFIX - 1;
+    return !strncmp(relative, BRIDGE_CONFLICT_PATH_PREFIX, n) && bridge_conflict_name_ok(relative + n);
+}
