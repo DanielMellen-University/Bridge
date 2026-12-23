@@ -61,7 +61,7 @@ relic_add_program(bridge_last_sync tests/last_sync.relic
 add_test(NAME bridge_last_sync
   COMMAND ${CMAKE_COMMAND} -E env RELIC_LEAK_CHECK=1 $<TARGET_FILE:bridge_last_sync>)
 
-set(BRIDGE_ATOMIC_FILES src/atomic_path.c)
+set(BRIDGE_ATOMIC_FILES src/atomic_path.c src/log_name.c src/log_append.c src/log_record.c src/log_codec.c)
 if(BRIDGE_POSIX_MODES_AVAILABLE)
   list(APPEND BRIDGE_ATOMIC_FILES src/atomic_stage.c src/atomic_posix.c)
 elseif(WIN32)
@@ -73,7 +73,8 @@ endif()
 # Redirect lookup only in the selected generated Bridge programs.
 # The Relic dependency itself retains all its original symbols.
 function(bridge_use_permission_host target)
-  target_sources(${target} PRIVATE src/permissions_host.c src/atomic_bindings.c ${BRIDGE_ATOMIC_FILES})
+  target_sources(${target} PRIVATE src/permissions_host.c src/atomic_bindings.c src/log_bindings.c
+    src/log_clock.c ${BRIDGE_ATOMIC_FILES})
   if(WIN32)
     target_link_libraries(${target} PRIVATE advapi32)
   endif()
@@ -153,4 +154,50 @@ if(WIN32)
     COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge_atomic_windows_security>
       -DTMP=${CMAKE_CURRENT_BINARY_DIR}/atomic-windows-security
       -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/atomic_file.cmake)
+endif()
+
+add_executable(bridge_log_codec tests/log_codec.c src/log_codec.c)
+target_include_directories(bridge_log_codec PRIVATE src)
+add_test(NAME bridge_log_codec COMMAND bridge_log_codec)
+
+add_executable(bridge_log_name tests/log_name.c src/log_name.c)
+target_include_directories(bridge_log_name PRIVATE src)
+add_test(NAME bridge_log_name COMMAND bridge_log_name)
+
+add_executable(bridge_log_record tests/log_record.c src/log_record.c src/log_name.c src/log_codec.c)
+target_include_directories(bridge_log_record PRIVATE src)
+add_test(NAME bridge_log_record COMMAND bridge_log_record)
+
+add_executable(bridge_log_clock tests/log_clock.c src/log_clock.c src/log_name.c)
+target_include_directories(bridge_log_clock PRIVATE src)
+add_test(NAME bridge_log_clock COMMAND bridge_log_clock)
+
+if(BRIDGE_POSIX_MODES_AVAILABLE)
+  add_executable(bridge_log_disk_posix tests/log_disk_posix.c ${BRIDGE_ATOMIC_FILES})
+  target_include_directories(bridge_log_disk_posix PRIVATE src)
+  target_compile_definitions(bridge_log_disk_posix PRIVATE BRIDGE_POSIX_MODES=1)
+  add_test(NAME bridge_log_disk_posix
+    COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge_log_disk_posix>
+      -DTMP=${CMAKE_CURRENT_BINARY_DIR}/journal-posix
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/atomic_file.cmake)
+endif()
+
+if(WIN32)
+  add_executable(bridge_log_disk_windows tests/log_disk_win.c ${BRIDGE_ATOMIC_FILES})
+  target_include_directories(bridge_log_disk_windows PRIVATE src)
+  target_compile_definitions(bridge_log_disk_windows PRIVATE BRIDGE_TEST_LOG_OWNER_CHECK=1)
+  target_link_libraries(bridge_log_disk_windows PRIVATE advapi32)
+  add_test(NAME bridge_log_disk_windows
+    COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge_log_disk_windows>
+      -DTMP=${CMAKE_CURRENT_BINARY_DIR}/journal-windows
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/atomic_file.cmake)
+endif()
+
+if(BRIDGE_POSIX_MODES_AVAILABLE OR WIN32)
+  add_test(NAME bridge_sync_log_cli
+    COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge>
+      -DINTERRUPT=$<TARGET_FILE:bridge_interrupt_fixture>
+      -DTMP=${CMAKE_CURRENT_BINARY_DIR}/journal-cli
+      -DPOSIX_MODES=${BRIDGE_POSIX_MODES_AVAILABLE}
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/log_cli.cmake)
 endif()

@@ -73,8 +73,8 @@ int main(int argc, char **argv) {
     DWORD needed = 0, world_len = SECURITY_MAX_SID_SIZE, wrote;
     unsigned char world[SECURITY_MAX_SID_SIZE], acl_storage[1024];
     ACL *acl = (ACL *)acl_storage;
-    const struct bridge_write_options fresh = {-1, 1, during_write, NULL, NULL};
-    const struct bridge_write_options update = {-1, 0, NULL, NULL, NULL};
+    const struct bridge_write_options fresh = {-1, 1, during_write, NULL, NULL, 0};
+    const struct bridge_write_options update = {-1, 0, NULL, NULL, NULL, 0};
     char bytes[12] = {0};
     CHECK(argc == 2);
     CHECK(MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, argv[1], -1, root, MAX_PATH));

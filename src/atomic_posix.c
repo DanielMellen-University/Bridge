@@ -7,6 +7,8 @@
 #endif
 #include "atomic_write.h"
 #include "atomic_stage.h"
+#include "log_local.h"
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -275,7 +277,9 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
         if (fchmod(file, wanted) != 0 || fstat(file, &current) != 0 ||
             !plain_file(&current) || (current.st_mode & 0777) != wanted) goto clear_stage;
     }
-    if (protected_acl(file) || (old >= 0 && preserve_attributes(old, file) != 0)) {
+    if (protected_acl(file) || (opts->owner_private &&
+           (fstat(file, &current) != 0 || current.st_uid != geteuid() || (current.st_mode & 077))) ||
+        (old >= 0 && preserve_attributes(old, file) != 0)) {
         result = BRIDGE_WRITE_METADATA;
         goto clear_stage;
     }
@@ -303,5 +307,102 @@ close_parent:
     (void)close(parent);
 free_copy:
     free(copy);
+    return result;
+}
+
+/* The owner-private log stays below the already reserved destination state
+ * directory. Every stage of this walk is no-follow, including creation. */
+static int log_directory(const char *root, int create, int *missing) {
+    int dest = open_root(root), state = -1, log = -1;
+    struct stat st;
+    *missing = 0;
+    if (dest < 0) return -1;
+    state = openat(dest, ".bridge", dir_flags);
+    if (state < 0 && errno == ENOENT && create) {
+        if (mkdirat(dest, ".bridge", 0777) == 0 || errno == EEXIST)
+            state = openat(dest, ".bridge", dir_flags);
+    }
+    if (state < 0) {
+        *missing = !create && errno == ENOENT;
+        goto done;
+    }
+    log = openat(state, "log", dir_flags);
+    if (log < 0 && errno == ENOENT && create) {
+        if (mkdirat(state, "log", 0700) == 0 || errno == EEXIST)
+            log = openat(state, "log", dir_flags);
+    }
+    if (log < 0) {
+        *missing = !create && errno == ENOENT;
+    } else if (fstat(log, &st) != 0 || !S_ISDIR(st.st_mode) ||
+               st.st_uid != geteuid() || (st.st_mode & 077) || protected_acl(log)) {
+        close(log);
+        log = -1;
+    }
+done:
+    if (state >= 0) close(state);
+    close(dest);
+    return log;
+}
+
+int bridge_log_private(const char *root, int create) {
+    int missing, dir = log_directory(root, create, &missing);
+    if (dir < 0) return missing ? 0 : -1;
+    close(dir);
+    return 1;
+}
+
+int bridge_log_find(const char *root, struct bridge_log_selection *view) {
+    int missing, fd = log_directory(root, 0, &missing);
+    if (fd < 0) return missing ? 0 : -1;
+    DIR *dir = fdopendir(fd);
+    if (!dir) {
+        close(fd);
+        return -1;
+    }
+    int result = 0;
+    for (;;) {
+        struct dirent *entry;
+        errno = 0;
+        entry = readdir(dir);
+        if (!entry) {
+            if (errno) result = -1;
+            break;
+        }
+        if (bridge_log_select(view, entry->d_name) != 0) {
+            result = -1;
+            break;
+        }
+    }
+    return closedir(dir) != 0 ? -1 : result;
+}
+
+int bridge_log_read(const char *root, const char *entry, char *out, size_t limit, size_t *size) {
+    int missing, dir, file, result = -1;
+    struct stat st;
+    size_t used = 0;
+    char extra;
+    if (!bridge_log_name_ok(entry)) return -1;
+    dir = log_directory(root, 0, &missing);
+    if (dir < 0) return -1;
+    file = openat(dir, entry, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    close(dir);
+    if (file < 0) return -1;
+    if (fstat(file, &st) != 0 || !plain_file(&st) || st.st_uid != geteuid() ||
+        (st.st_mode & 077) || protected_acl(file) || st.st_size < 0 ||
+        (unsigned long long)st.st_size > limit) goto done;
+    while (used < (size_t)st.st_size) {
+        ssize_t n = read(file, out + used, (size_t)st.st_size - used);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) goto done;
+        used += (size_t)n;
+    }
+    ssize_t trailing;
+    do { trailing = read(file, &extra, 1); } while (trailing < 0 && errno == EINTR);
+    if (trailing == 0) {
+        *size = used;
+        result = 0;
+    }
+done:
+    close(file);
     return result;
 }

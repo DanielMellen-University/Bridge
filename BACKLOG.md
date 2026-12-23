@@ -10,6 +10,6 @@
 8. Ignore rules for files and folders (done, #4).
 9. Interrupted syncs stage each file and publish completed data and baselines atomically (done, #7).
 10. Sync ordinary file permissions where supported with an opt-in flag. Done.
-11. Log of every sync that can be reviewed later.
+11. Private append-only operation log for completed and controlled incomplete syncs (done, #8).
 12. Undo command that reverses the last sync.
 13. Release v1.0.0 with docs and examples.

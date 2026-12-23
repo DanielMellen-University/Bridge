@@ -51,7 +51,7 @@ int bridge_atomic_host_write(rl_ctx *cx, rl_value args, rl_value *out) {
     const rl_list *list = arguments(args, 6);
     const char *root, *relative;
     const rl_str *bytes;
-    struct bridge_write_options options = {-1, 0, NULL, NULL, NULL};
+    struct bridge_write_options options = {-1, 0, NULL, NULL, NULL, 0};
     int result;
     const char *label;
     if (!list || !(root = path(list->items[0])) || !(relative = path(list->items[1])) ||

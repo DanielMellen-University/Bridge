@@ -216,6 +216,44 @@ A failure confirming directory durability after a record rename reports the
 uncertainty, not that the old record necessarily remains. macOS behavior
 has not been verified; its adapter refuses extended ACLs or unknown ACL status.
 
+## Review the sync log
+
+```sh
+bridge log DEST
+bridge log --limit 5 DEST
+```
+
+The log shows the newest 20 entries by default (1–100 with `--limit`).
+Entries contain UTC time, the folder names you supplied, the effective
+content-only or permission-aware mode, an outcome, and the paths and kinds
+of actions Bridge knows finished. They do not contain file contents,
+fingerprints, credentials or the process environment. Paths can reveal
+sensitive names. Keep the log private and review it before sharing.
+
+Every completed non-preview sync appends an immutable entry under
+`DEST/.bridge/log`, including a successful no-op. Controlled failures
+after apply can record an incomplete attempt with only the known completed
+changes, or indicate that the baseline update failed or its durability is
+uncertain. Preview, scan, and preflight rejections do not append. A process
+that is abruptly terminated may have completed writes before it could append,
+so the journal is **not a complete or tamper-evident audit**. A later retry
+records only what the retry did; it never invents events for the stopped run.
+
+The location and entries are checked for private access and redirects are
+refused. Log display does not create files. Unsafe, damaged, oversized, or
+partial entries in the selected view stop display without printing unverified
+text. Log fields escape control and non-ASCII bytes, so a path cannot insert
+terminal commands or fake another line. The view is also bounded by an
+entry-size, directory-scan and combined output limit. Reduce `--limit` for
+a large view or archive old entries when no sync is running. Bridge never
+prunes or rewrites their history. Clock ties use the entry name as a
+tiebreaker, and the system clock can move backward.
+
+If an otherwise completed sync cannot append or confirm durability of its
+log, Bridge reports this separately and exits 3; this does not undo copied
+files or the baseline. Writing the log therefore requires access to its
+private folder even when there is no data to copy.
+
 ## Exit codes
 
 | Code | Meaning |
@@ -223,7 +261,7 @@ has not been verified; its adapter refuses extended ACLs or unknown ACL status.
 | 0 | the folders are the same, sync finished, or help or version was printed |
 | 1 | scan found differences, or sync/preview stopped on a conflict or unsafe destination |
 | 2 | wrong command or arguments |
-| 3 | a folder is missing or not a folder, a path could not be read, sync could not write a file, or the last-sync record is damaged |
+| 3 | a folder is missing or not a folder, a path could not be read, sync, the last-sync record, or the sync log encountered an error |
 
 Errors go to standard error. When a path cannot be read, scan stops with exit 3 and prints no list.
 
