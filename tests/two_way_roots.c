@@ -1,4 +1,5 @@
 #include "two_way_native.h"
+#include "atomic_write.h"
 #include <string.h>
 #include <stdlib.h>
 
@@ -33,5 +34,17 @@ int main(int argc, char **argv) {
     if (bridge_tw_list(argv[1], "nested", found, &count) || count != 1 ||
         !bridge_tw_list(argv[1], "../right", found, &count) ||
         !bridge_tw_list(argv[1], "nested/input.txt", found, &count)) return 7;
+    struct bridge_write_options opts = {.mode = -1, .expected = "not old", .expected_length = 7};
+    if (bridge_atomic_write(argv[1], "nested/input.txt", "updated", 7, &opts) != BRIDGE_WRITE_CHANGED)
+        return 8;
+    opts.expected = "fixture";
+    if (bridge_atomic_write(argv[1], "nested/input.txt", "updated", 7, &opts) != BRIDGE_WRITE_OK)
+        return 9;
+    if (bridge_tw_read(argv[1], "nested/input.txt", 0, &bytes, &n) ||
+        n != 7 || memcmp(bytes, "updated", n)) {
+        free(bytes);
+        return 10;
+    }
+    free(bytes);
     return 0;
 }

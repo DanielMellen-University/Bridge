@@ -4,3 +4,6 @@ fun digest(bytes) = host_call("bridge_tw_digest", [bytes])
 fun read(root, path, private_file = false) = host_call("bridge_tw_read", [root, path, private_file])
 fun list(root, path) = host_call("bridge_tw_list", [root, path])
 fun prepare(root) = host_call("bridge_tw_prepare", [root])
+
+fun write(root, path, bytes, expected, baseline = false, mode = -1)
+    return host_call("bridge_atomic_checked_write", [root, path, bytes, mode, expected == none, baseline, expected])

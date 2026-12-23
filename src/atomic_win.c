@@ -484,6 +484,22 @@ static int ordinary_stored_metadata(HANDLE file, DWORD attrs) {
            memcmp(stream->StreamName, L"::$DATA", stream->StreamNameLength) == 0;
 }
 
+static int matches_bytes(HANDLE file, const BY_HANDLE_FILE_INFORMATION *info,
+                         const char *expected, size_t length) {
+    const uint64_t bytes = ((uint64_t)info->nFileSizeHigh << 32) | info->nFileSizeLow;
+    LARGE_INTEGER start = {0};
+    if (bytes != length || !SetFilePointerEx(file, start, NULL, FILE_BEGIN)) return 0;
+    unsigned char scratch[16384];
+    for (size_t at = 0; at < length;) {
+        const DWORD want = (DWORD)(length - at > sizeof scratch ? sizeof scratch : length - at);
+        DWORD count;
+        if (!ReadFile(file, scratch, want, &count, NULL) || !count ||
+            memcmp(scratch, expected + at, count) != 0) return 0;
+        at += count;
+    }
+    return 1;
+}
+
 static void checkpoint(const struct bridge_write_options *opts, const char *phase) {
     if (opts->checkpoint) opts->checkpoint(phase, opts->cookie);
 }
@@ -518,6 +534,10 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
                           FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
                           FILE_FLAG_OPEN_REPARSE_POINT, NULL);
         if (failed(old) || !ordinary(old, &prior)) goto done;
+        if (opts->expected && !matches_bytes(old, &prior, opts->expected, opts->expected_length)) {
+            result = BRIDGE_WRITE_CHANGED;
+            goto done;
+        }
         if (!ordinary_stored_metadata(old, prior.dwFileAttributes)) {
             result = BRIDGE_WRITE_METADATA;
             goto done;
@@ -569,7 +589,10 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
                                     NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
         int unchanged = !failed(latest) && ordinary(latest, &current) && same_object(&prior, &current);
         if (!failed(latest)) CloseHandle(latest);
-        if (!unchanged) goto done;
+        if (!unchanged || (opts->expected && !matches_bytes(old, &current, opts->expected, opts->expected_length))) {
+            if (opts->expected) result = BRIDGE_WRITE_CHANGED;
+            goto done;
+        }
         CloseHandle(old);
         old = INVALID_HANDLE_VALUE;
     }

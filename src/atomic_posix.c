@@ -301,14 +301,27 @@ static int preserve_attributes(int original, int stage) {
 }
 #endif
 
-static int check_update(int parent, const char *leaf, struct stat *prior, int *opened) {
+static int matches_bytes(int fd, const struct stat *info, const char *expected, size_t length) {
+    if (info->st_size < 0 || (uintmax_t)info->st_size != length) return 0;
+    unsigned char scratch[16384];
+    for (size_t at = 0; at < length;) {
+        const size_t want = length - at > sizeof scratch ? sizeof scratch : length - at;
+        ssize_t count = pread(fd, scratch, want, (off_t)at);
+        if (count < 0 && errno == EINTR) continue;
+        if (count <= 0 || memcmp(scratch, expected + at, (size_t)count) != 0) return 0;
+        at += (size_t)count;
+    }
+    return 1;
+}
+
+static int check_update(int parent, const char *leaf, struct stat *prior, int *opened, int require_read) {
     struct stat found;
     int fd;
     *opened = -1;
     if (fstatat(parent, leaf, prior, AT_SYMLINK_NOFOLLOW) != 0 || !plain_file(prior) ||
         prior->st_uid != geteuid()) return BRIDGE_WRITE_ERROR;
     /* Test the same existing write authority as ordinary writes, without truncating. */
-    fd = openat(parent, leaf, O_WRONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+    fd = openat(parent, leaf, (require_read ? O_RDWR : O_WRONLY) | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
     if (fd < 0) return BRIDGE_WRITE_ERROR;
     if (fstat(fd, &found) != 0 || !same_file(prior, &found)) {
         close(fd);
@@ -363,9 +376,13 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
     parent = target_parent(root, copy, &leaf);
     if (parent < 0) goto free_copy;
     if (!opts->fresh) {
-        result = check_update(parent, leaf, &prior, &old);
+        result = check_update(parent, leaf, &prior, &old, opts->expected != NULL);
         if (result != BRIDGE_WRITE_OK) goto close_parent;
         result = BRIDGE_WRITE_ERROR;
+        if (opts->expected && !matches_bytes(old, &prior, opts->expected, opts->expected_length)) {
+            result = BRIDGE_WRITE_CHANGED;
+            goto close_parent;
+        }
     }
     if (opts->fresh &&
         (fstatat(parent, leaf, &current, AT_SYMLINK_NOFOLLOW) == 0 || errno != ENOENT)) goto close_parent;
@@ -406,7 +423,11 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
     checkpoint(opts, "before-rename");
     if (!opts->fresh &&
         (fstatat(parent, leaf, &current, AT_SYMLINK_NOFOLLOW) != 0 ||
-         !same_file(&prior, &current))) goto clear_stage;
+         !same_file(&prior, &current) ||
+         (opts->expected && !matches_bytes(old, &current, opts->expected, opts->expected_length)))) {
+        if (opts->expected) result = BRIDGE_WRITE_CHANGED;
+        goto clear_stage;
+    }
     if (publish(stage.fd, parent, leaf, opts->fresh) != 0) goto clear_stage;
     checkpoint(opts, "after-rename");
     if ((opts->confirm_directory && !opts->confirm_directory(opts->cookie)) || fsync(parent) != 0)
