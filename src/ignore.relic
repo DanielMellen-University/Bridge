@@ -25,8 +25,9 @@ fun read_file(path)
     let lines = []
     let line = 1
     for raw in strings.split(files.read(path), "\n")
-        if raw != ""
-            append(lines, {number: line, pattern: raw})
+        let pattern = strings.trim(raw)
+        if pattern != "" and not strings.starts_with(pattern, "#")
+            append(lines, {number: line, pattern: pattern})
         line = line + 1
     return lines
 

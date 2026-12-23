@@ -328,4 +328,9 @@ expect(ignore_file 0 "no differences\n" "" scan --ignore-file ignore_list.txt ig
 expect(ignore_file_missing 3 "" "bridge: cannot read ignore file 'no-ignore-list'\n" sync --ignore-file no-ignore-list ignore_scan_left ignore_target_missing)
 expect_missing(ignore_file_missing ignore_target_missing)
 
+put("ignore rules.txt" "# Exclusions\r\n\r\n  skip.txt  \r\n")
+expect(ignore_file_crlf 0 "no differences\n" "" scan --ignore-file "ignore rules.txt" ignore_scan_left ignore_scan_right)
+put(ignore_bad_list.txt "# comment\n\n../bad\n")
+expect(ignore_file_line_number 2 "" "bridge: ignore file 'ignore_bad_list.txt' line 3: dot path components are not supported\n${usage}" scan --ignore-file ignore_bad_list.txt ignore_scan_left ignore_scan_right)
+
 message(STATUS "bridge checks passed: ${checks}")
