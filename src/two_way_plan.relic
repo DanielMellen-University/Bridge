@@ -16,6 +16,10 @@ fun decision(base, left, right)
         return "keep"
     if left.kind != "absent" and right.kind != "absent" and left.kind != right.kind
         return "conflict"
+    if same(base, left) and right.kind == "absent"
+        return "remove-left"
+    if same(base, right) and left.kind == "absent"
+        return "remove-right"
     if same(base, left) and right.kind != "absent"
         return "to-left"
     if same(base, right) and left.kind != "absent"
