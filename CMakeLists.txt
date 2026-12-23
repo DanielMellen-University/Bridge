@@ -166,3 +166,7 @@ add_test(NAME bridge_log_name COMMAND bridge_log_name)
 add_executable(bridge_log_record tests/log_record.c src/log_record.c src/log_name.c src/log_codec.c)
 target_include_directories(bridge_log_record PRIVATE src)
 add_test(NAME bridge_log_record COMMAND bridge_log_record)
+
+add_executable(bridge_log_clock tests/log_clock.c src/log_clock.c src/log_name.c)
+target_include_directories(bridge_log_clock PRIVATE src)
+add_test(NAME bridge_log_clock COMMAND bridge_log_clock)
