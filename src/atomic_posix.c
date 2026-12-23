@@ -277,7 +277,9 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
         if (fchmod(file, wanted) != 0 || fstat(file, &current) != 0 ||
             !plain_file(&current) || (current.st_mode & 0777) != wanted) goto clear_stage;
     }
-    if (protected_acl(file) || (old >= 0 && preserve_attributes(old, file) != 0)) {
+    if (protected_acl(file) || (opts->owner_private &&
+           (fstat(file, &current) != 0 || current.st_uid != geteuid() || (current.st_mode & 077))) ||
+        (old >= 0 && preserve_attributes(old, file) != 0)) {
         result = BRIDGE_WRITE_METADATA;
         goto clear_stage;
     }

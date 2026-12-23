@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "log_local.h"
+#include "atomic_write.h"
 #include <stdio.h>
 #include <fcntl.h>
 #include <string.h>
@@ -29,6 +30,13 @@ int main(int argc, char **argv) {
     CHECK(chmod(entry, 0644) == 0 && bridge_log_read(argv[1], valid, data, sizeof data, &size) == -1);
     CHECK(unlink(entry) == 0 && symlink("../last-sync.txt", entry) == 0);
     CHECK(bridge_log_read(argv[1], valid, data, sizeof data, &size) == -1);
+    CHECK(unlink(entry) == 0);
+    const char record[] = "bridge-sync-log 1\ntime 2026-12-23T12:54:09Z\nsource a\ndestination b\nmode content\noutcome complete\nend 0\n";
+    char saved[sizeof record];
+    CHECK(bridge_log_append(argv[1], valid, record, sizeof record - 1) == BRIDGE_WRITE_OK);
+    CHECK(bridge_log_append(argv[1], valid, record, sizeof record - 1) != BRIDGE_WRITE_OK);
+    CHECK(bridge_log_read(argv[1], valid, saved, sizeof saved, &size) == 0 &&
+          size == sizeof record - 1 && memcmp(saved, record, size) == 0);
     CHECK(unlink(entry) == 0);
     CHECK(chmod(log, 0755) == 0 && bridge_log_private(argv[1], 0) == -1);
     CHECK(chmod(log, 0700) == 0 && rmdir(log) == 0);

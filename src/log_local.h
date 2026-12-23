@@ -7,4 +7,5 @@ int bridge_log_private(const char *root, int create);
 /* Scan a bounded directory and read only private regular entries. */
 int bridge_log_find(const char *root, struct bridge_log_selection *view);
 int bridge_log_read(const char *root, const char *entry, char *out, size_t limit, size_t *size);
+int bridge_log_append(const char *root, const char *entry, const char *text, size_t size);
 #endif

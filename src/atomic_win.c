@@ -410,7 +410,9 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
     if (!FlushFileBuffers(file) || !ordinary(file, &current) ||
         (((uint64_t)current.nFileSizeHigh << 32) | current.nFileSizeLow) != length) goto done;
     if ((!opts->fresh && !SetFileTime(file, &prior.ftCreationTime, NULL, NULL)) ||
-        !apply_final_security(opts->fresh ? reference : old, file) || !FlushFileBuffers(file)) {
+        !apply_final_security(opts->fresh ? reference : old, file) ||
+        (opts->owner_private && !owner_only_handle(file, policy.user->User.Sid, 0, 0)) ||
+        !FlushFileBuffers(file)) {
         result = BRIDGE_WRITE_METADATA;
         goto done;
     }

@@ -8,6 +8,7 @@ struct bridge_write_options {
     void (*checkpoint)(const char *phase, void *cookie);
     void *cookie;
     int (*confirm_directory)(void *cookie);
+    int owner_private; /* Journal payload must stay private even at publication. */
 };
 
 enum bridge_publish_status {
