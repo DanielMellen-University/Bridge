@@ -271,3 +271,7 @@ relic_add_program(bridge_two_way_conflict tests/two_way_conflict.relic
           "${CMAKE_CURRENT_SOURCE_DIR}/src/two_way_record.relic")
 add_test(NAME bridge_two_way_conflict
   COMMAND ${CMAKE_COMMAND} -E env RELIC_LEAK_CHECK=1 $<TARGET_FILE:bridge_two_way_conflict>)
+
+add_executable(bridge_conflict_vault tests/conflict_vault.c src/conflict_vault.c)
+target_include_directories(bridge_conflict_vault PRIVATE src)
+add_test(NAME bridge_conflict_vault COMMAND bridge_conflict_vault)
