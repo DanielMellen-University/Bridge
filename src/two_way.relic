@@ -162,7 +162,7 @@ fun completed_state(left, right, rules, proposal)
             l.states[path] = proposal.baseline.states[path]
     return l.states
 
-fun apply_action(left, right, a)
+fun apply_action(left, right, pair, a)
     let source = left
     let destination = right
     let from = a.left
@@ -178,6 +178,7 @@ fun apply_action(left, right, a)
         let recovery = two_way_trash.archive(destination, a.path, into, before)
         # Do not propagate a deletion if the path was recreated on the
         # opposite side while the recovery copy was being published.
+        two_way_verify.pair(left, right, pair)
         two_way_verify.path(source, a.path, from)
         two_way_trash.retire(destination, a.path, before, recovery)
         print("trashed " + two_way_record.show_path(a.path) + " -> " + recovery.receipt)
@@ -212,7 +213,7 @@ fun apply_proposal(left, right, rules, proposal)
     for a in two_way_plan.ordered(proposal.actions)
         try
             two_way_verify.pair(left, right, proposal.pair)
-            apply_action(left, right, a)
+            apply_action(left, right, proposal.pair, a)
             append(completed, {kind: a.kind, path: a.path})
         catch e
             log_result(left, right, "incomplete", completed)

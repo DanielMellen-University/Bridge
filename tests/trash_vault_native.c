@@ -55,5 +55,13 @@ int main(int argc, char **argv) {
         bridge_trash_release(argv[1], original, payload, bytes_to_keep, 9, receipt,
                              description, (size_t)count) != BRIDGE_WRITE_OK ||
         bridge_atomic_kind(argv[1], original) != 0) return 15;
+    if (bridge_atomic_write(argv[1], original, "changed!!", 9, &ordinary) != BRIDGE_WRITE_OK ||
+        bridge_trash_release(argv[1], original, payload, bytes_to_keep, 9, receipt,
+                             description, (size_t)count) != BRIDGE_WRITE_CHANGED ||
+        bridge_atomic_kind(argv[1], original) != 1) return 16;
+    if (bridge_tw_read(argv[1], original, 0, &bytes, &n) != 0) return 17;
+    const int unchanged = n == 9 && !memcmp(bytes, "changed!!", n);
+    free(bytes);
+    if (!unchanged) return 18;
     return 0;
 }
