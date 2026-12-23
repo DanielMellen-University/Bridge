@@ -27,10 +27,15 @@ fun plan(rows, source, dest, with_modes = false)
             let k = source.entries[p].kind
             if k == "dir"
                 append(actions, {kind: "mkdir", path: p, shown: shown(p, k)})
+            else if with_modes
+                append(actions, {kind: "copy", path: p, shown: p, mode: source.entries[p].mode, prior_mode: none, protected: false})
             else
                 append(actions, {kind: "copy", path: p, shown: shown(p, k)})
         else if row.status == "changed"
-            append(actions, {kind: "update", path: p, shown: p})
+            if with_modes
+                append(actions, {kind: "update", path: p, shown: p, mode: source.entries[p].mode, prior_mode: dest.entries[p].mode, protected: dest.entries[p].protected})
+            else
+                append(actions, {kind: "update", path: p, shown: p})
         else if row.status == "permission-only" and with_modes
             append(actions, {kind: "chmod", path: p, shown: p, mode: row.left_mode, prior_mode: row.right_mode, protected: dest.entries[p].protected})
         else if row.status == "type-changed"

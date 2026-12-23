@@ -160,3 +160,10 @@ if permissions.supported()
         fail("mirror planning must change only the destination mode for identical bytes")
     if len(plan.plan(rows, s, d)) != 0
         fail("mode-only rows should not mutate content-only plans")
+    let absent = {entries: {}}
+    let copy = plan.plan([{path: "keep.txt", status: "left-only"}], s, absent, true)
+    if copy[0].kind != "copy" or copy[0].mode != 416 or copy[0].prior_mode != none
+        fail("new file plan lost the source mode")
+    let update = plan.plan([{path: "keep.txt", status: "changed"}], s, d, true)
+    if update[0].kind != "update" or update[0].mode != 416 or update[0].prior_mode != 488
+        fail("updated file plan lost existing and proposed modes")
