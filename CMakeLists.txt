@@ -95,3 +95,10 @@ add_test(NAME bridge_permissions_native
 add_executable(bridge_atomic_path tests/atomic_path.c src/atomic_path.c)
 target_include_directories(bridge_atomic_path PRIVATE src)
 add_test(NAME bridge_atomic_path COMMAND bridge_atomic_path)
+
+if(BRIDGE_POSIX_MODES_AVAILABLE)
+  add_executable(bridge_atomic_stage tests/atomic_stage.c src/atomic_stage.c src/atomic_path.c)
+  target_include_directories(bridge_atomic_stage PRIVATE src)
+  target_compile_definitions(bridge_atomic_stage PRIVATE BRIDGE_POSIX_MODES=1)
+  add_test(NAME bridge_atomic_stage COMMAND bridge_atomic_stage)
+endif()
