@@ -264,3 +264,10 @@ if(WIN32 OR (BRIDGE_POSIX_MODES_AVAILABLE AND TARGET OpenSSL::Crypto))
     -DTMP=${CMAKE_CURRENT_BINARY_DIR}/two-way-interrupt
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/two_way_interrupt.cmake)
 endif()
+
+relic_add_program(bridge_two_way_conflict tests/two_way_conflict.relic
+  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/two_way_conflict.relic"
+          "${CMAKE_CURRENT_SOURCE_DIR}/src/two_way_plan.relic"
+          "${CMAKE_CURRENT_SOURCE_DIR}/src/two_way_record.relic")
+add_test(NAME bridge_two_way_conflict
+  COMMAND ${CMAKE_COMMAND} -E env RELIC_LEAK_CHECK=1 $<TARGET_FILE:bridge_two_way_conflict>)

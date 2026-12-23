@@ -1,0 +1,24 @@
+use std/os
+use ../src/two_way_conflict
+use ../src/two_way_plan
+
+fun expect(label, actual, expected)
+    if actual != expected
+        eprint(label + ": expected " + str(expected) + ", got " + str(actual))
+        os.exit(1)
+
+let before = two_way_plan.regular(3, "old")
+let a = two_way_plan.regular(3, "aaa")
+let b = two_way_plan.regular(3, "bbb")
+let absent = two_way_plan.absent()
+let dir = two_way_plan.directory()
+
+expect("no established history", two_way_conflict.classify(false, absent, a, b), "no-baseline")
+expect("two different edits", two_way_conflict.classify(true, before, a, b), "both-versions")
+expect("two incompatible new files since the shared baseline", two_way_conflict.classify(true, absent, a, b), "both-versions")
+expect("left edit and right delete", two_way_conflict.classify(true, before, a, absent), "left-version")
+expect("left delete and right edit", two_way_conflict.classify(true, before, absent, b), "right-version")
+expect("same edit on both roots", two_way_conflict.classify(true, before, a, a), "not-conflict")
+expect("single edit", two_way_conflict.classify(true, before, before, b), "not-conflict")
+expect("only deletion", two_way_conflict.classify(true, before, before, absent), "not-conflict")
+expect("incompatible object kinds", two_way_conflict.classify(true, before, a, dir), "unsupported")

@@ -1,0 +1,16 @@
+# Preservation is not resolution: only ordinary conflicting file
+# versions become archive candidates. No action changes either input.
+use two_way_plan
+
+fun classify(baseline_known, before, left, right)
+    if not baseline_known
+        return "no-baseline"
+    if two_way_plan.decision(before, left, right) != "conflict"
+        return "not-conflict"
+    if left.kind == "file" and right.kind == "file"
+        return "both-versions"
+    if before.kind == "file" and left.kind == "file" and right.kind == "absent"
+        return "left-version"
+    if before.kind == "file" and left.kind == "absent" and right.kind == "file"
+        return "right-version"
+    return "unsupported"
