@@ -46,5 +46,13 @@ int main(int argc, char **argv) {
         return 10;
     }
     free(bytes);
+    if (bridge_tw_remove(argv[1], "nested/input.txt", "wrong!!", 7) != BRIDGE_WRITE_CHANGED ||
+        bridge_atomic_kind(argv[1], "nested/input.txt") != 1) return 11;
+    if (bridge_tw_remove(argv[1], "nested", NULL, 0) == BRIDGE_WRITE_OK ||
+        bridge_atomic_kind(argv[1], "nested/input.txt") != 1) return 12;
+    if (bridge_tw_remove(argv[1], "nested/input.txt", "updated", 7) != BRIDGE_WRITE_OK ||
+        bridge_atomic_kind(argv[1], "nested/input.txt") != 0) return 13;
+    if (bridge_tw_remove(argv[1], "nested", NULL, 0) != BRIDGE_WRITE_OK ||
+        bridge_atomic_kind(argv[1], "nested") != 0) return 14;
     return 0;
 }

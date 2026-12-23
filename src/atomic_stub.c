@@ -47,3 +47,8 @@ int bridge_tw_list(const char *root, const char *path, bridge_tw_name visit, voi
     (void)root; (void)path; (void)visit; (void)context;
     return -1;
 }
+
+int bridge_tw_remove(const char *root, const char *path, const char *expected, size_t length) {
+    (void)root; (void)path; (void)expected; (void)length;
+    return BRIDGE_WRITE_ERROR;
+}

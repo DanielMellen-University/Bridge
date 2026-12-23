@@ -500,6 +500,47 @@ static int matches_bytes(HANDLE file, const BY_HANDLE_FILE_INFORMATION *info,
     return 1;
 }
 
+int bridge_tw_remove(const char *root, const char *relative, const char *expected, size_t length) {
+    struct bridge_win_target target;
+    struct owner_only policy = {0};
+    HANDLE object;
+    BY_HANDLE_FILE_INFORMATION info;
+    PSECURITY_DESCRIPTOR descriptor = NULL;
+    PSID owner = NULL;
+    BOOL ignored;
+    int result = BRIDGE_WRITE_ERROR;
+    const int folder = expected == NULL;
+    const DWORD flags = FILE_FLAG_OPEN_REPARSE_POINT | (folder ? FILE_FLAG_BACKUP_SEMANTICS : 0);
+    if (prepare_target(root, relative, &target) != 0) return result;
+    /* No writers or competing rename/delete handles. The disposition
+     * changes this verified object, not a re-resolved path. */
+    object = CreateFileW(target.path, GENERIC_READ | DELETE | READ_CONTROL | FILE_READ_ATTRIBUTES,
+                         FILE_SHARE_READ, NULL, OPEN_EXISTING, flags, NULL);
+    if (failed(object) || !GetFileInformationByHandle(object, &info) ||
+        GetFileType(object) != FILE_TYPE_DISK || (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) ||
+        (folder ? !(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) : !ordinary(object, &info)) ||
+        !ordinary_stored_metadata(object, info.dwFileAttributes & ~FILE_ATTRIBUTE_DIRECTORY) ||
+        !private_policy(&policy, 0, 0) || !(descriptor = security(object)) ||
+        !GetSecurityDescriptorOwner(descriptor, &owner, &ignored) ||
+        !same_sid(owner, policy.user->User.Sid)) goto done;
+    if (!folder && !matches_bytes(object, &info, expected, length)) {
+        result = BRIDGE_WRITE_CHANGED;
+        goto done;
+    }
+    FILE_DISPOSITION_INFO disposition;
+    disposition.DeleteFile = TRUE;
+    if (SetFileInformationByHandle(object, FileDispositionInfo, &disposition, sizeof disposition))
+        result = BRIDGE_WRITE_OK;
+done:
+    free(descriptor);
+    free(policy.acl);
+    free(policy.user);
+    if (!failed(object) && !CloseHandle(object) && result == BRIDGE_WRITE_OK)
+        result = BRIDGE_WRITE_DURABILITY_UNKNOWN;
+    drop_target(&target);
+    return result;
+}
+
 static void checkpoint(const struct bridge_write_options *opts, const char *phase) {
     if (opts->checkpoint) opts->checkpoint(phase, opts->cookie);
 }

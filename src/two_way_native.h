@@ -18,6 +18,10 @@ int bridge_tw_pair(const char *left, const char *right, struct bridge_root_pair 
 int bridge_tw_read(const char *root, const char *path, int private_file,
                    char **out, size_t *size);
 
+/* Quarantine-and-check on POSIX; dispose the opened object on Windows.
+ * expected==NULL is an empty directory removal and is never recursive. */
+int bridge_tw_remove(const char *root, const char *path, const char *expected, size_t length);
+
 typedef int (*bridge_tw_name)(const char *name, void *context);
 int bridge_tw_list(const char *root, const char *path, bridge_tw_name visit, void *context);
 #endif

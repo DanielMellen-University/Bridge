@@ -360,6 +360,70 @@ static int publish(int stage, int parent, const char *leaf, int fresh) {
 #endif
 }
 
+static int no_delete_metadata(int fd) {
+#if defined(__linux__)
+    return !protected_acl(fd) && flistxattr(fd, NULL, 0) == 0;
+#elif defined(__APPLE__)
+    return !protected_acl(fd) && flistxattr(fd, NULL, 0, 0) == 0;
+#else
+    (void)fd;
+    return 0;
+#endif
+}
+
+int bridge_tw_remove(const char *root, const char *relative, const char *expected, size_t length) {
+    const char *leaf = NULL;
+    char *copy;
+    int parent, original = -1, result = BRIDGE_WRITE_ERROR;
+    struct bridge_stage stage;
+    struct stat before, moved, opened;
+    const int folder = expected == NULL;
+    const int extra = folder ? O_DIRECTORY : O_NONBLOCK;
+    if (!root[0] || !bridge_atomic_relative(relative, 0) || !(copy = strdup(relative))) return result;
+    parent = target_parent(root, copy, &leaf);
+    if (parent < 0) goto done;
+    original = openat(parent, leaf, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | extra);
+    if (original < 0 || fstat(original, &before) != 0 || before.st_uid != geteuid() ||
+        (folder ? !S_ISDIR(before.st_mode) : !plain_file(&before)) || !no_delete_metadata(original))
+        goto done;
+    if (!folder && !matches_bytes(original, &before, expected, length)) {
+        result = BRIDGE_WRITE_CHANGED;
+        goto done;
+    }
+    if (bridge_stage_open(parent, nonce(), &stage) != 0) goto done;
+    if (renameat(parent, leaf, stage.fd, "payload") != 0) {
+        bridge_stage_close(parent, &stage);
+        goto done;
+    }
+    /* The rename may have changed ctime. Compare the moved entry with
+     * the still-open original, then re-check bytes and metadata. */
+    if (fstat(original, &opened) != 0 || fstatat(stage.fd, "payload", &moved, AT_SYMLINK_NOFOLLOW) != 0 ||
+        opened.st_dev != moved.st_dev || opened.st_ino != moved.st_ino ||
+        opened.st_uid != geteuid() || !no_delete_metadata(original) ||
+        (folder ? !S_ISDIR(moved.st_mode) : (!same_file(&opened, &moved) ||
+            !matches_bytes(original, &moved, expected, length))) ||
+        unlinkat(stage.fd, "payload", folder ? AT_REMOVEDIR : 0) != 0) {
+        if (publish(stage.fd, parent, leaf, 1) == 0) {
+            bridge_stage_close(parent, &stage);
+            result = BRIDGE_WRITE_CHANGED;
+        } else {
+            /* A concurrent new entry prevented restoration. Keep the
+             * displaced object private instead of purging or overwriting. */
+            close(stage.fd);
+            result = BRIDGE_WRITE_RETENTION;
+        }
+        goto done;
+    }
+    int durable = fsync(stage.fd) == 0;
+    bridge_stage_close(parent, &stage);
+    result = fsync(parent) == 0 && durable ? BRIDGE_WRITE_OK : BRIDGE_WRITE_DURABILITY_UNKNOWN;
+done:
+    if (original >= 0) close(original);
+    if (parent >= 0) close(parent);
+    free(copy);
+    return result;
+}
+
 int bridge_atomic_write(const char *root, const char *relative, const char *bytes,
                         size_t length, const struct bridge_write_options *opts) {
     char *copy;
