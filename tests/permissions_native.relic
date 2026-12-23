@@ -6,3 +6,23 @@ if permissions.supported() != (platform == "posix")
     fail("native permission capability disagrees with build platform")
 if host_call("host_floor", [1.5]) != 1
     fail("Bridge's native extension must delegate ordinary host operations")
+
+if permissions.supported()
+    let base = os.args()[1]
+    if permissions.kind(base + "/dir") != "dir"
+        fail("native kind should identify directories")
+    if permissions.kind(base + "/dir/file") != "file"
+        fail("native kind should identify regular files")
+    if permissions.kind(base + "/absent") != "missing"
+        fail("native kind should identify absent paths")
+    if permissions.kind(base + "/link") != "link"
+        fail("native kind must identify a final symlink without following it")
+    if permissions.kind(base + "/dangling") != "link"
+        fail("native kind must not confuse a dangling link with absence")
+    let refused = false
+    try
+        permissions.kind(base + "/link/file")
+    catch e
+        refused = true
+    if not refused
+        fail("native walk followed an intermediate symlink")

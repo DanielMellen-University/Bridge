@@ -48,5 +48,7 @@ if(UNIX)
   set(bridge_permissions_platform posix)
 endif()
 add_test(NAME bridge_permissions_native
-  COMMAND ${CMAKE_COMMAND} -E env RELIC_LEAK_CHECK=1
-    $<TARGET_FILE:bridge_permissions_native> ${bridge_permissions_platform})
+  COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge_permissions_native>
+    -DPLATFORM=${bridge_permissions_platform}
+    -DTMP=${CMAKE_CURRENT_BINARY_DIR}/permission-native
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/permissions_native.cmake)

@@ -1,7 +1,17 @@
 /* Bridge's narrow native extension, without modifying the pinned Relic. */
+#if defined(BRIDGE_POSIX_MODES) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
 #undef rl_builtin
 #include "relic.h"
 #include <string.h>
+#if defined(BRIDGE_POSIX_MODES)
+#include <errno.h>
+#include <fcntl.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 int bridge_builtin(const char *name, rl_value *out);
 
@@ -11,6 +21,97 @@ static int named(rl_value v, const char *name) {
     s = (const rl_str *)v.u.o;
     return s->len == strlen(name) && memcmp(s->data, name, s->len) == 0;
 }
+
+#if defined(BRIDGE_POSIX_MODES)
+/* The caller's root may be relative or absolute. Walk every parent
+ * directory by descriptor so even an intermediate symlink is refused. */
+static int parent_at(char *path, const char **leaf) {
+    const int dir_flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
+    int fd = open(path[0] == '/' ? "/" : ".", dir_flags);
+    char *part = path + strspn(path, "/");
+    if (fd < 0) return -1;
+    if (!*part) {
+        *leaf = ".";
+        return fd;
+    }
+    for (;;) {
+        char *end = strchr(part, '/');
+        char *next;
+        int child, err;
+        if (!end) {
+            *leaf = part;
+            return fd;
+        }
+        *end = '\0';
+        next = end + 1 + strspn(end + 1, "/");
+        if (!*next) {
+            *leaf = part;
+            return fd;
+        }
+        child = openat(fd, part, dir_flags);
+        err = errno;
+        close(fd);
+        if (child < 0) {
+            errno = err;
+            return -1;
+        }
+        fd = child;
+        part = next;
+    }
+}
+
+static const rl_str *path_arg(rl_ctx *cx, rl_value args) {
+    const rl_list *list;
+    const rl_str *s;
+    if (args.k == RL_LIST) {
+        list = (const rl_list *)args.u.o;
+        if (list->n == 1 && list->items[0].k == RL_STR) {
+            s = (const rl_str *)list->items[0].u.o;
+            if (s->len && !memchr(s->data, '\0', s->len)) return s;
+        }
+    }
+    rl_fail(cx, "Bridge permissions expects one nonempty path without NUL");
+    return NULL;
+}
+
+/* 0 = found, 1 = missing, -1 = unsafe or not accessible. */
+static int inspect_path(const rl_str *path, struct stat *st) {
+    char *copy = malloc(path->len + 1);
+    const char *leaf = NULL;
+    int fd, result, err;
+    if (!copy) return -1;
+    memcpy(copy, path->data, path->len + 1);
+    fd = parent_at(copy, &leaf);
+    if (fd >= 0) {
+        result = fstatat(fd, leaf, st, AT_SYMLINK_NOFOLLOW);
+        err = errno;
+        close(fd);
+    } else {
+        result = -1;
+        err = errno;
+    }
+    free(copy);
+    if (result == 0) return 0;
+    return err == ENOENT ? 1 : -1;
+}
+
+static int path_kind(rl_ctx *cx, rl_value args, rl_value *out) {
+    const rl_str *path = path_arg(cx, args);
+    struct stat st;
+    const char *kind;
+    int result;
+    if (!path) return RL_ERR;
+    result = inspect_path(path, &st);
+    if (result < 0) return rl_fail(cx, "cannot inspect permission path without following links");
+    if (result == 1) kind = "missing";
+    else if (S_ISREG(st.st_mode)) kind = "file";
+    else if (S_ISDIR(st.st_mode)) kind = "dir";
+    else if (S_ISLNK(st.st_mode)) kind = "link";
+    else kind = "other";
+    *out = rl_str_new(kind, strlen(kind));
+    return RL_OK;
+}
+#endif
 
 static int bridge_host_call(rl_ctx *cx, rl_fun *self, int argc,
                             const rl_value *argv, rl_value *out) {
@@ -26,6 +127,13 @@ static int bridge_host_call(rl_ctx *cx, rl_fun *self, int argc,
         *out = rl_bool(0);
 #endif
         return RL_OK;
+    }
+    if (argc == 2 && named(argv[0], "bridge_permissions_kind")) {
+#if defined(BRIDGE_POSIX_MODES)
+        return path_kind(cx, argv[1], out);
+#else
+        return rl_fail(cx, "file permissions are unsupported");
+#endif
     }
     if (!rl_builtin("host_call", &fallback))
         return rl_fail(cx, "Relic host_call is unavailable");

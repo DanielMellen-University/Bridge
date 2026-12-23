@@ -1,2 +1,5 @@
 # Bridge-local mode primitives. Unsupported platforms never apply modes.
 fun supported() = host_call("bridge_permissions_supported", [])
+
+# Native kind inspection never dereferences a symbolic link.
+fun kind(path) = host_call("bridge_permissions_kind", [path])
