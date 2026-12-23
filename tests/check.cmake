@@ -17,7 +17,7 @@ endfunction()
 
 set(first_sync "first sync: no last-sync record, so deletions cannot be detected yet\n")
 set(usage "usage: bridge scan [--permissions] [--ignore PATTERN] [--ignore-file FILE] LEFT RIGHT\n       bridge sync [--preview] [--permissions] [--ignore PATTERN] [--ignore-file FILE] SOURCE DEST\n       bridge --help\n       bridge --version\n")
-set(help "bridge 0.1.0: keep two folders the same\n\n${usage}\ncommands:\n  scan LEFT RIGHT   list the paths that differ between LEFT and RIGHT\n  sync SOURCE DEST  copy new and changed files from SOURCE to DEST\n  sync --preview SOURCE DEST\n                    show what sync would do, changing nothing\n\npermission options:\n  --permissions   include ordinary file modes when supported\n\nignore options (repeat before the folder names):\n  --ignore PATTERN  skip a path pattern in both folders\n  --ignore-file FILE  read one skip pattern per line\n")
+set(help "bridge 0.1.0: keep two folders the same\n\n${usage}\ncommands:\n  scan LEFT RIGHT   list the paths that differ between LEFT and RIGHT\n  sync SOURCE DEST  copy new and changed files from SOURCE to DEST\n  sync --preview SOURCE DEST\n                    show what sync would do, changing nothing\n  sync records each sync in DEST/.bridge/last-sync.txt, so the\n                    next sync can tell which side changed or deleted a path\n\npermission options:\n  --permissions   include ordinary file modes when supported\n\nignore options (repeat before the folder names):\n  --ignore PATTERN  skip a path pattern in both folders\n  --ignore-file FILE  read one skip pattern per line\n")
 
 expect(no_args 0 "${help}" "")
 expect(help 0 "${help}" "" --help)
