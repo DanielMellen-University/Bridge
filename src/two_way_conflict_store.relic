@@ -1,0 +1,27 @@
+# A collision is only reusable when the existing archive is a safe
+# owner-private file whose bytes have the same complete fingerprint.
+use atomic
+use two_way_io
+use two_way_conflict
+use two_way_plan
+
+fun archive_path(item) = two_way_conflict.DIRECTORY + "/" + item.name
+
+fun payload_matches(bytes, expected)
+    return two_way_plan.same(expected, two_way_plan.regular(two_way_io.size(bytes), two_way_io.digest(bytes)))
+
+fun compare_archive(root, item, status)
+    if status == "missing"
+        return "missing"
+    if status != "private"
+        fail("conflict archive directory is unsafe or not private")
+    let path = archive_path(item)
+    let kind = atomic.kind(root, path)
+    if kind == "missing"
+        return "missing"
+    if kind != "file"
+        fail("a conflict archive name is occupied or unsafe: " + item.name)
+    let bytes = two_way_io.read(root, path, true)
+    if not payload_matches(bytes, item.state)
+        fail("existing conflict copy differs; never overwriting " + item.name)
+    return "existing"
