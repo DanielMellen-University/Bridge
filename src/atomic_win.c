@@ -10,6 +10,7 @@
 #include "log_local.h"
 #include "conflict_vault.h"
 #include "trash_native.h"
+#include "trash_recovery.h"
 #include "two_way_native.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -200,6 +201,42 @@ static int ordinary(HANDLE object, BY_HANDLE_FILE_INFORMATION *info) {
     return GetFileInformationByHandle(object, info) && GetFileType(object) == FILE_TYPE_DISK &&
            info->nNumberOfLinks == 1 &&
            !(info->dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT));
+}
+
+static HANDLE hold_recovery_file(const struct bridge_win_target *target) {
+    BY_HANDLE_FILE_INFORMATION info;
+    /* Holding read-only share access prevents other write/delete opens
+     * for this exact object while the original is marked for deletion. */
+    HANDLE file = CreateFileW(target->path, GENERIC_READ | FILE_READ_ATTRIBUTES | READ_CONTROL,
+                              FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (!failed(file) && !ordinary(file, &info)) {
+        CloseHandle(file);
+        return INVALID_HANDLE_VALUE;
+    }
+    return file;
+}
+
+int bridge_trash_hold_windows(const char *root, const char *receipt, const char *payload,
+                             bridge_trash_locked_action action, void *cookie) {
+    struct bridge_win_target note_target, bytes_target;
+    int result = BRIDGE_WRITE_ARCHIVE, bytes_ready = 0;
+    HANDLE data = INVALID_HANDLE_VALUE;
+    if (prepare_target(root, receipt, &note_target) != 0) return result;
+    HANDLE note = hold_recovery_file(&note_target);
+    if (failed(note)) goto done;
+    if (payload) {
+        if (prepare_target(root, payload, &bytes_target) != 0) goto done;
+        bytes_ready = 1;
+        data = hold_recovery_file(&bytes_target);
+        if (failed(data)) goto done;
+    }
+    result = action(cookie);
+done:
+    if (!failed(data)) CloseHandle(data);
+    if (bytes_ready) drop_target(&bytes_target);
+    if (!failed(note)) CloseHandle(note);
+    drop_target(&note_target);
+    return result;
 }
 
 static int same_object(const BY_HANDLE_FILE_INFORMATION *a, const BY_HANDLE_FILE_INFORMATION *b) {

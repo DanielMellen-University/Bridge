@@ -10,7 +10,7 @@
 #include <string.h>
 
 struct recovery {
-    const char *root, *payload_path, *bytes, *receipt_path, *description;
+    const char *root, *original, *payload_path, *bytes, *receipt_path, *description;
     size_t length, description_length;
 };
 
@@ -72,13 +72,23 @@ static int check_recovery(void *cookie) {
            (!proof->bytes || same_private_file(proof->root, proof->payload_path, proof->bytes, proof->length));
 }
 
+static int release_checked(void *cookie) {
+    struct recovery *proof = cookie;
+    return bridge_tw_remove_checked(proof->root, proof->original, proof->bytes, proof->length,
+                                    check_recovery, proof);
+}
+
 int bridge_trash_release(const char *root, const char *original, const char *payload_path,
                          const char *bytes, size_t length, const char *receipt_path,
                          const char *description, size_t description_length) {
-    struct recovery proof = {root, payload_path, bytes, receipt_path, description, length, description_length};
+    struct recovery proof = {root, original, payload_path, bytes, receipt_path, description, length, description_length};
     if (!root || !*root || !original || !receipt_path || !description ||
         bridge_trash_path_kind(receipt_path) != BRIDGE_TRASH_RECEIPT ||
         (bytes ? (!payload_path || !bridge_trash_same_attempt(receipt_path, payload_path)) : (length || payload_path)) ||
         !valid_receipt(original, &proof)) return BRIDGE_WRITE_ARCHIVE;
-    return bridge_tw_remove_checked(root, original, bytes, length, check_recovery, &proof);
+#if defined(_WIN32)
+    return bridge_trash_hold_windows(root, receipt_path, payload_path, release_checked, &proof);
+#else
+    return release_checked(&proof);
+#endif
 }
