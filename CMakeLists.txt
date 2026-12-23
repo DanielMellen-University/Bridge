@@ -91,3 +91,7 @@ add_test(NAME bridge_permissions_native
     -DPLATFORM=${bridge_permissions_platform}
     -DTMP=${CMAKE_CURRENT_BINARY_DIR}/permission-native
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/permissions_native.cmake)
+
+add_executable(bridge_atomic_path tests/atomic_path.c src/atomic_path.c)
+target_include_directories(bridge_atomic_path PRIVATE src)
+add_test(NAME bridge_atomic_path COMMAND bridge_atomic_path)
