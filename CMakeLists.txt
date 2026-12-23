@@ -144,3 +144,13 @@ if(BRIDGE_POSIX_MODES_AVAILABLE OR WIN32)
       -DPOSIX_MODES=${BRIDGE_POSIX_MODES_AVAILABLE}
       -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/atomic_interrupt.cmake)
 endif()
+
+if(WIN32)
+  add_executable(bridge_atomic_windows_security tests/atomic_security_win.c ${BRIDGE_ATOMIC_FILES})
+  target_include_directories(bridge_atomic_windows_security PRIVATE src)
+  target_link_libraries(bridge_atomic_windows_security PRIVATE advapi32)
+  add_test(NAME bridge_atomic_windows_security
+    COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge_atomic_windows_security>
+      -DTMP=${CMAKE_CURRENT_BINARY_DIR}/atomic-windows-security
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/atomic_file.cmake)
+endif()
