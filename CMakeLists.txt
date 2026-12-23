@@ -191,3 +191,12 @@ if(WIN32)
       -DTMP=${CMAKE_CURRENT_BINARY_DIR}/journal-windows
       -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/atomic_file.cmake)
 endif()
+
+if(BRIDGE_POSIX_MODES_AVAILABLE OR WIN32)
+  add_test(NAME bridge_sync_log_cli
+    COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge>
+      -DINTERRUPT=$<TARGET_FILE:bridge_interrupt_fixture>
+      -DTMP=${CMAKE_CURRENT_BINARY_DIR}/journal-cli
+      -DPOSIX_MODES=${BRIDGE_POSIX_MODES_AVAILABLE}
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/log_cli.cmake)
+endif()
