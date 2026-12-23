@@ -454,11 +454,15 @@ fun store(dest, text, with_modes, fresh)
         if kind == "missing"
             atomic.mkdir(dest, RECORD_DIR)
         else if kind != "dir"
-            return "'.bridge' in the dest folder is not a real folder"
+            return {problem: "'.bridge' in the dest folder is not a real folder", uncertain: false}
         let mode = -1
         if with_modes and fresh
             mode = 420
-        atomic.write(dest, RECORD_DIR + "/" + RECORD_NAME, text, mode, fresh, true)
+        let status = atomic.write(dest, RECORD_DIR + "/" + RECORD_NAME, text, mode, fresh, true)
+        if status == "published-uncertain"
+            return {problem: "record was replaced but durability could not be confirmed", uncertain: true}
+        if status == "unsupported-metadata"
+            return {problem: "record access policy or stored metadata cannot be preserved", uncertain: false}
     catch e
-        return "cannot write the record in '" + folder + "'"
-    return ""
+        return {problem: "cannot write the record in '" + folder + "'", uncertain: false}
+    return {problem: "", uncertain: false}

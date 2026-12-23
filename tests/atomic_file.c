@@ -19,8 +19,8 @@ static int has_bytes(const char *path, const char *bytes, size_t size) {
 }
 
 int main(int argc, char **argv) {
-    const struct bridge_write_options fresh = {-1, 1, NULL, NULL};
-    const struct bridge_write_options update = {-1, 0, NULL, NULL};
+    const struct bridge_write_options fresh = {-1, 1, NULL, NULL, NULL};
+    const struct bridge_write_options update = {-1, 0, NULL, NULL, NULL};
     const char binary[] = {0, '\r', '\n', (char)0xff, 'a'};
     char path[2048];
     CHECK(argc == 2 && strlen(argv[1]) < sizeof path - 30);
@@ -43,7 +43,7 @@ int main(int argc, char **argv) {
 #if !defined(_WIN32)
     struct stat st;
     char alias[2048], linked_dir[2048];
-    const struct bridge_write_options mode = {0640, 0, NULL, NULL};
+    const struct bridge_write_options mode = {0640, 0, NULL, NULL, NULL};
     CHECK(bridge_atomic_write(argv[1], "child/f.txt", "new mode", 8, &mode) == 0);
     CHECK(stat(path, &st) == 0 && (st.st_mode & 0777) == 0640);
     snprintf(alias, sizeof alias, "%s/child/alias", argv[1]);

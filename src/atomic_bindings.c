@@ -32,6 +32,12 @@ int bridge_atomic_host_mkdir(rl_ctx *cx, rl_value args, rl_value *out) {
 
 #if defined(BRIDGE_TEST_ATOMIC_ABORT)
 /* Only the standalone CTest fixture can stop itself at this hook. */
+static int confirm_publish_directory(void *cookie) {
+    const char *selected = getenv("BRIDGE_TEST_DURABILITY_UNCERTAIN");
+    const char *scope = *(const int *)cookie ? "record" : "data";
+    return !selected || strcmp(selected, scope) != 0;
+}
+
 static void stop_at_phase(const char *phase, void *cookie) {
     const char *selected = getenv("BRIDGE_TEST_INTERRUPT");
     const char *scope = *(const int *)cookie ? "record-" : "data-";
@@ -45,7 +51,9 @@ int bridge_atomic_host_write(rl_ctx *cx, rl_value args, rl_value *out) {
     const rl_list *list = arguments(args, 6);
     const char *root, *relative;
     const rl_str *bytes;
-    struct bridge_write_options options = {-1, 0, NULL, NULL};
+    struct bridge_write_options options = {-1, 0, NULL, NULL, NULL};
+    int result;
+    const char *label;
     if (!list || !(root = path(list->items[0])) || !(relative = path(list->items[1])) ||
         list->items[2].k != RL_STR || list->items[3].k != RL_INT ||
         list->items[3].u.i < -1 || list->items[3].u.i > 0777 ||
@@ -58,10 +66,14 @@ int bridge_atomic_host_write(rl_ctx *cx, rl_value args, rl_value *out) {
     int is_record = list->items[5].u.b;
     options.checkpoint = stop_at_phase;
     options.cookie = &is_record;
+    options.confirm_directory = confirm_publish_directory;
 #endif
-    if (bridge_atomic_write(root, relative, bytes->data, bytes->len, &options) != 0)
-        return rl_fail(cx, "cannot safely publish destination bytes");
-    *out = rl_none();
+    result = bridge_atomic_write(root, relative, bytes->data, bytes->len, &options);
+    if (result == BRIDGE_WRITE_OK) label = "ok";
+    else if (result == BRIDGE_WRITE_DURABILITY_UNKNOWN) label = "published-uncertain";
+    else if (result == BRIDGE_WRITE_METADATA) label = "unsupported-metadata";
+    else return rl_fail(cx, "cannot safely publish destination bytes");
+    *out = rl_str_new(label, strlen(label));
     return RL_OK;
 }
 

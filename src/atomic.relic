@@ -1,7 +1,7 @@
 # Bridge-local destination mutations. All payloads are staged beside the
 # destination and published by the host; there is no direct-write fallback.
 fun write(root, path, bytes, mode, fresh, is_record = false)
-    host_call("bridge_atomic_write", [root, path, bytes, mode, fresh, is_record])
+    return host_call("bridge_atomic_write", [root, path, bytes, mode, fresh, is_record])
 
 fun mkdir(root, path) = host_call("bridge_atomic_mkdir", [root, path])
 

@@ -7,6 +7,14 @@ struct bridge_write_options {
     int fresh;    /* Never replace an existing name on a create action. */
     void (*checkpoint)(const char *phase, void *cookie);
     void *cookie;
+    int (*confirm_directory)(void *cookie);
+};
+
+enum bridge_publish_status {
+    BRIDGE_WRITE_ERROR = -1,
+    BRIDGE_WRITE_METADATA = -2,
+    BRIDGE_WRITE_OK = 0,
+    BRIDGE_WRITE_DURABILITY_UNKNOWN = 1
 };
 
 /* A failed operation never installs incomplete bytes. After installation,

@@ -19,10 +19,18 @@ fun apply(source_root, dest_root, actions, failures, with_modes = false)
                 permissions.set_mode(target, a.mode)
             else if a.kind == "copy" or a.kind == "update"
                 let origin = scan.join(source_root, a.path)
+                let status = ""
                 if with_modes
-                    atomic.write(dest_root, a.path, permissions.read(origin), a.mode, a.kind == "copy")
+                    status = atomic.write(dest_root, a.path, permissions.read(origin), a.mode, a.kind == "copy")
                 else
-                    atomic.write(dest_root, a.path, files.read(origin), -1, a.kind == "copy")
+                    status = atomic.write(dest_root, a.path, files.read(origin), -1, a.kind == "copy")
+                if status != "ok"
+                    append(failures, a.shown)
+                    if status == "published-uncertain"
+                        eprint("bridge: destination file was replaced but durability could not be confirmed: " + a.shown)
+                    if status == "unsupported-metadata"
+                        eprint("bridge: destination access policy or stored metadata cannot be preserved: " + a.shown)
+                    next
             else
                 next
             done = done + 1
