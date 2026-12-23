@@ -39,3 +39,12 @@ expect("child follows parent", actions[1].path, "folder/a")
 expect("record-only path is classified", actions[2].kind, "remove-right")
 expect("multiple new versions are conflict", actions[3].kind, "conflict")
 expect("carry planned destination state", actions[2].right.digest, "aaa")
+
+let folder_history = {"docs": dir, "docs/old": a}
+let right_only_new = two_way_plan.actions(folder_history, {}, {"docs": dir, "docs/old": a, "docs/new": b})
+let blocked = two_way_plan.subtree_conflicts(right_only_new)
+expect("folder removal conflicts with surviving new child", len(blocked), 1)
+expect("identify deleted folder", blocked[0].path, "docs")
+expect("identify conflicting child", blocked[0].child, "docs/new")
+let left_only_same = two_way_plan.actions(folder_history, {"docs": dir, "docs/old": a}, {})
+expect("folder removal allows unchanged descendants", len(two_way_plan.subtree_conflicts(left_only_same)), 0)

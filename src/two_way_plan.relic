@@ -1,5 +1,6 @@
 # A path-level three-way merge. The baseline is the last state that
 use std/maps
+use std/strings
 # both roots verified. Default to conflict; never pick a side by time.
 fun absent() = {kind: "absent"}
 fun directory() = {kind: "dir"}
@@ -50,4 +51,23 @@ fun actions(baseline, left, right)
         let kind = decision(before, l, r)
         if kind != "keep"
             append(out, {path: path, kind: kind, left: l, right: r})
+    return out
+
+fun candidate_deletion(action)
+    return action.kind == "remove-left" or action.kind == "remove-right"
+
+# Applying a removal of a directory would also erase newly created
+# descendants from the other side. A directory is only removable if
+# every planned change inside it is a removal in the same direction.
+fun subtree_conflicts(actions)
+    let out = []
+    for a in actions
+        if not candidate_deletion(a)
+            next
+        if a.left.kind != "dir" and a.right.kind != "dir"
+            next
+        for b in actions
+            if b.kind != a.kind and strings.starts_with(b.path, a.path + "/")
+                append(out, {path: a.path, child: b.path})
+                break
     return out
