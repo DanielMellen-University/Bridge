@@ -7,3 +7,6 @@ fun prepare(root) = host_call("bridge_tw_prepare", [root])
 
 fun write(root, path, bytes, expected, baseline = false, mode = -1)
     return host_call("bridge_atomic_checked_write", [root, path, bytes, mode, expected == none, baseline, expected])
+
+fun remove(root, path, expected)
+    return host_call("bridge_tw_remove", [root, path, expected])

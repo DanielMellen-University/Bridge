@@ -1,4 +1,5 @@
 #include "relic.h"
+#include "atomic_write.h"
 #include "two_way_native.h"
 #include "two_way_digest.h"
 #include "log_local.h"
@@ -93,5 +94,23 @@ int bridge_tw_host_prepare(rl_ctx *cx, rl_value args, rl_value *out) {
     if (!list || !(root = path(list->items[0], 0)) || bridge_log_private(root, 1) != 1)
         return rl_fail(cx, "cannot prepare private two-way sync metadata");
     *out = rl_none();
+    return RL_OK;
+}
+
+int bridge_tw_host_remove(rl_ctx *cx, rl_value args, rl_value *out) {
+    const rl_list *list = arguments(args, 3);
+    const char *root, *relative, *label;
+    const rl_str *bytes = NULL;
+    if (!list || !(root = path(list->items[0], 0)) || !(relative = path(list->items[1], 0)) ||
+        (list->items[2].k != RL_NONE && list->items[2].k != RL_STR))
+        return rl_fail(cx, "two-way removal expects root, relative path and expected bytes or an empty-folder request");
+    if (list->items[2].k == RL_STR) bytes = (const rl_str *)list->items[2].u.o;
+    int result = bridge_tw_remove(root, relative, bytes ? bytes->data : NULL, bytes ? bytes->len : 0);
+    if (result == BRIDGE_WRITE_OK) label = "ok";
+    else if (result == BRIDGE_WRITE_CHANGED) label = "changed";
+    else if (result == BRIDGE_WRITE_DURABILITY_UNKNOWN) label = "removed-uncertain";
+    else if (result == BRIDGE_WRITE_RETENTION) label = "retained-in-private-stage";
+    else return rl_fail(cx, "cannot safely remove the expected file or empty folder");
+    *out = rl_str_new(label, strlen(label));
     return RL_OK;
 }
