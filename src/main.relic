@@ -27,6 +27,20 @@ fun usage_error(message)
     eprint(USAGE)
     os.exit(2)
 
+# Parse opt-in exclusions before either folder. Stop at "--" so the
+# existing folder argument handling still owns the end-of-options marker.
+fun ignore_options(rest, command)
+    let rules = []
+    let i = 0
+    while i < len(rest) and rest[i] == "--ignore"
+        if i + 1 >= len(rest) or rest[i + 1] == "--"
+            usage_error("--ignore needs a pattern for {command}")
+        if rest[i + 1] == ""
+            usage_error("--ignore pattern cannot be empty")
+        append(rules, rest[i + 1])
+        i = i + 2
+    return {rest: slice(rest, i, len(rest)), rules: rules}
+
 # Read the two folders after a command name. Handles "--" and rejects
 # options and the wrong number of folders. Returns [first, second].
 fun two_folders(rest, command, names)
@@ -118,7 +132,8 @@ fun main()
         print("bridge {VERSION}")
         return
     if args[0] == "scan"
-        let rest = slice(args, 1, len(args))
+        let options = ignore_options(slice(args, 1, len(args)), "scan")
+        let rest = options.rest
         let no_options = false
         if len(rest) > 0 and rest[0] == "--"
             rest = slice(rest, 1, len(rest))
@@ -136,8 +151,8 @@ fun main()
         if problem != ""
             eprint("bridge: " + problem)
             os.exit(3)
-        let l = scan.scan(left)
-        let r = scan.scan(right)
+        let l = scan.scan_filtered(left, options.rules)
+        let r = scan.scan_filtered(right, options.rules)
         let errors = []
         for p in l.errors
             append(errors, "left: " + p)

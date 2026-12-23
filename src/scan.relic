@@ -1,6 +1,7 @@
 # Walking a folder tree into a flat map of relative paths.
 use std/files
 use std/strings
+use ignore
 
 # Strip trailing slashes, keeping a root such as "/" or "C:/".
 fun clean_root(root)
@@ -34,7 +35,7 @@ fun root_problem(root, side)
 # separators) to {kind, size}: kind is "file" or "dir", size is the byte
 # count of a file and 0 for a folder. errors collects paths that could not
 # be read. Folders are recorded too, so an empty folder on one side shows up.
-fun walk(root, rel, entries, errors)
+fun walk(root, rel, entries, errors, rules)
     let dir = join(root, rel)
     let names = []
     try
@@ -46,10 +47,12 @@ fun walk(root, rel, entries, errors)
         let child_rel = name
         if rel != ""
             child_rel = rel + "/" + name
+        if ignore.matches(rules, child_rel)
+            next
         let child = join(root, child_rel)
         if files.is_dir(child)
             entries[child_rel] = {kind: "dir", size: 0}
-            walk(root, child_rel, entries, errors)
+            walk(root, child_rel, entries, errors, rules)
         else if files.exists(child)
             try
                 entries[child_rel] = {kind: "file", size: files.size(child)}
@@ -60,8 +63,10 @@ fun walk(root, rel, entries, errors)
             append(errors, child_rel)
 
 # Scan root. Returns {entries, errors}.
-fun scan(root)
+fun scan_filtered(root, rules)
     let entries = {}
     let errors = []
-    walk(root, "", entries, errors)
+    walk(root, "", entries, errors, rules)
     return {entries: entries, errors: errors}
+
+fun scan(root) = scan_filtered(root, [])

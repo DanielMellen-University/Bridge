@@ -300,4 +300,10 @@ if(NOT WIN32)
   endif()
 endif()
 
+# Ignore a literal path on both sides, without hiding other differences.
+put(ignore_scan_left/skip.txt "left bytes")
+put(ignore_scan_right/skip.txt "right bytes")
+put(ignore_scan_left/show.txt "only left")
+expect(ignore_scan_literal 1 "left-only     show.txt\n1 difference: 1 only in left, 0 only in right, 0 changed, 0 type changed\n" "" scan --ignore skip.txt ignore_scan_left ignore_scan_right)
+
 message(STATUS "bridge checks passed: ${checks}")
