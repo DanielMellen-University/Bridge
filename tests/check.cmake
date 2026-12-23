@@ -300,4 +300,19 @@ if(NOT WIN32)
   endif()
 endif()
 
+
+# ---------------------------------------------------------------- preview
+
+file(MAKE_DIRECTORY "${TMP}/pv_s/sub" "${TMP}/pv_d")
+put(pv_s/new.txt "new\n")
+put(pv_s/sub/deep.txt "deep\n")
+put(pv_s/ch.txt "source\n")
+put(pv_d/ch.txt "dest\n")
+put(pv_d/keep.txt "keep\n")
+expect(preview_changes 0 "update        ch.txt\ncopy          new.txt\nmkdir         sub/\ncopy          sub/deep.txt\npreview: 2 to copy, 1 to update, 1 folder to create (nothing changed)\n" "" sync --preview pv_s pv_d)
+expect_missing(preview_changes pv_d/new.txt)
+expect_missing(preview_changes pv_d/sub)
+expect_text(preview_changes pv_d/ch.txt "dest\n")
+expect_text(preview_changes pv_d/keep.txt "keep\n")
+
 message(STATUS "bridge checks passed: ${checks}")
