@@ -344,4 +344,15 @@ expect(preview_dest_is_file 3 "" "bridge: dest path 'sync_file.txt' is not a fol
 # Preview before "--" still allows dash folder names.
 expect(preview_dash_folder 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview -- -ds -dd)
 
+
+# Preview output is the plan sync then carries out.
+file(MAKE_DIRECTORY "${TMP}/pm_s" "${TMP}/pm_d")
+put(pm_s/a.txt "a\n")
+put(pm_s/b.txt "b\n")
+put(pm_d/b.txt "old\n")
+expect(preview_matches_sync 0 "copy          a.txt\nupdate        b.txt\npreview: 1 to copy, 1 to update, 0 folders to create (nothing changed)\n" "" sync --preview pm_s pm_d)
+expect_missing(preview_matches_sync pm_d/a.txt)
+expect(preview_then_sync 0 "copy          a.txt\nupdate        b.txt\nsynced: 1 copied, 1 updated, 0 folders created\n" "" sync pm_s pm_d)
+expect(preview_after_sync 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview pm_s pm_d)
+
 message(STATUS "bridge checks passed: ${checks}")
