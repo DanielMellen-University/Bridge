@@ -2,6 +2,7 @@ use ../src/permissions
 use ../src/scan
 use ../src/ignore
 use ../src/compare
+use ../src/report
 use std/os
 
 let platform = os.args()[0]
@@ -147,3 +148,9 @@ if permissions.supported()
     let row = rows[0]
     if row.status != "permission-only" or row.left_mode != 416 or row.right_mode != 488
         fail("identical bytes with different ordinary modes must be identified")
+    let lines = report.lines(rows, s, d)
+    if lines[0] != "mode          keep.txt (mode 0640 -> 0750)"
+        fail("scan must display both sides of a permission change")
+    let summary = report.summary(report.counts(rows))
+    if summary != "1 difference: 0 only in left, 0 only in right, 0 changed, 0 type changed, 1 permission-only"
+        fail("scan must count mode-only differences")

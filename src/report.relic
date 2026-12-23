@@ -1,5 +1,6 @@
 # Turning comparison rows into the lines scan prints.
 use std/strings
+use permissions
 
 let LABEL_WIDTH = 14
 
@@ -24,25 +25,34 @@ fun lines(rows, l, r)
     let out = []
     for row in rows
         if row.status != "same"
-            append(out, pad(row.status) + shown_path(row, l, r))
+            let label = row.status
+            if row.status == "permission-only"
+                label = "mode"
+            let shown = shown_path(row, l, r)
+            if row.left_mode != none
+                shown = shown + " (" + permissions.transition(row.left_mode, row.right_mode) + ")"
+            append(out, pad(label) + shown)
     return out
 
 # Count differences by status.
 fun counts(rows)
-    let c = {"left-only": 0, "right-only": 0, "changed": 0, "type-changed": 0}
+    let c = {"left-only": 0, "right-only": 0, "changed": 0, "type-changed": 0, "permission-only": 0}
     for row in rows
         if row.status != "same"
             c[row.status] = c[row.status] + 1
     return c
 
 fun summary(c)
-    let total = c["left-only"] + c["right-only"] + c["changed"] + c["type-changed"]
+    let total = c["left-only"] + c["right-only"] + c["changed"] + c["type-changed"] + c["permission-only"]
     if total == 0
         return "no differences"
     let word = "differences"
     if total == 1
         word = "difference"
-    return "{total} {word}: {c["left-only"]} only in left, {c["right-only"]} only in right, {c["changed"]} changed, {c["type-changed"]} type changed"
+    let line = "{total} {word}: {c["left-only"]} only in left, {c["right-only"]} only in right, {c["changed"]} changed, {c["type-changed"]} type changed"
+    if c["permission-only"] > 0
+        line = line + ", {c["permission-only"]} permission-only"
+    return line
 
 # Lines for a sync plan, one per action, in plan order.
 fun plan_lines(actions)
