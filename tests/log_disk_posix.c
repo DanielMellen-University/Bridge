@@ -27,6 +27,12 @@ int main(int argc, char **argv) {
     CHECK(bridge_log_read(argv[1], valid, data, sizeof data, &size) == 0 &&
           size == 7 && memcmp(data, "private", 7) == 0);
     CHECK(bridge_log_read(argv[1], valid, data, 6, &size) == -1);
+    char alias[2300];
+    snprintf(alias, sizeof alias, "%s/foreign-link", argv[1]);
+    CHECK(link(entry, alias) == 0);
+    CHECK(bridge_log_read(argv[1], valid, data, sizeof data, &size) == -1);
+    CHECK(unlink(alias) == 0);
+    CHECK(bridge_log_read(argv[1], valid, data, sizeof data, &size) == 0);
     CHECK(chmod(entry, 0644) == 0 && bridge_log_read(argv[1], valid, data, sizeof data, &size) == -1);
     CHECK(unlink(entry) == 0 && symlink("../last-sync.txt", entry) == 0);
     CHECK(bridge_log_read(argv[1], valid, data, sizeof data, &size) == -1);
