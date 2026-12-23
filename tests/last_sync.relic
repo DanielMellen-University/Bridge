@@ -40,3 +40,10 @@ expect("upper-case fingerprint is a problem", record.decode_state("f:1:0123ABCD"
 expect("equal file states", record.equal_state(record.file_state(3, "aaaaaaaa"), record.file_state(3, "aaaaaaaa")), true)
 expect("size alone separates states", record.equal_state(record.file_state(3, "aaaaaaaa"), record.file_state(4, "aaaaaaaa")), false)
 expect("folder is not a file", record.equal_state(record.dir_state(), record.file_state(0, "811c9dc5")), false)
+
+let sample_entries = [
+    {path: "abc.txt", left: record.file_state(3, "b55d4613"), right: record.file_state(3, "b55d4613")},
+    {path: "sub", left: record.dir_state(), right: record.absent_state()},
+]
+expect("record text", record.encode(sample_entries), "bridge-last-sync 1\nf:3:b55d4613\tf:3:b55d4613\tabc.txt\nd\t-\tsub\nchecksum 7f33128d\n")
+expect("empty record text", record.encode([]), "bridge-last-sync 1\nchecksum 483e7b28\n")

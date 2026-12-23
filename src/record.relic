@@ -156,3 +156,22 @@ fun decode_state(text)
     catch e
         return {state: absent_state(), problem: "file size out of range in state field '" + text + "'"}
     return {state: file_state(size, parts[2]), problem: ""}
+
+# The record file format, version 1:
+#
+#   bridge-last-sync 1
+#   LEFT-STATE<TAB>RIGHT-STATE<TAB>ESCAPED-PATH
+#   ...
+#   checksum FINGERPRINT
+#
+# One line per path, in sorted path order, holding the state on the
+# left (source) side and the right (dest) side after the last sync.
+# The checksum is the fingerprint of every byte before the checksum
+# line, so a truncated or edited record is detected as damaged.
+let HEADER = "bridge-last-sync 1"
+
+fun encode(entries)
+    let body = HEADER + "\n"
+    for entry in entries
+        body = body + encode_state(entry.left) + "\t" + encode_state(entry.right) + "\t" + escape_path(entry.path) + "\n"
+    return body + "checksum " + fingerprint(body) + "\n"
