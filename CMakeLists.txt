@@ -185,6 +185,7 @@ endif()
 if(WIN32)
   add_executable(bridge_log_disk_windows tests/log_disk_win.c ${BRIDGE_ATOMIC_FILES})
   target_include_directories(bridge_log_disk_windows PRIVATE src)
+  target_compile_definitions(bridge_log_disk_windows PRIVATE BRIDGE_TEST_LOG_OWNER_CHECK=1)
   target_link_libraries(bridge_log_disk_windows PRIVATE advapi32)
   add_test(NAME bridge_log_disk_windows
     COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge_log_disk_windows>
