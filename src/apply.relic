@@ -23,7 +23,7 @@ fun apply(source_root, dest_root, actions, failures, with_modes = false)
             else if a.kind == "copy" or a.kind == "update"
                 let origin = scan.join(source_root, a.path)
                 if with_modes
-                    permissions.write(target, permissions.read(origin), a.mode, a.kind == "copy")
+                    atomic.write(dest_root, a.path, permissions.read(origin), a.mode, a.kind == "copy")
                 else
                     atomic.write(dest_root, a.path, files.read(origin), -1, a.kind == "copy")
             else
