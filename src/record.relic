@@ -9,6 +9,7 @@
 # security hash; the plan still compares bytes directly, so a
 # fingerprint collision can only blur a classification label, never
 # skip a copy the byte comparison asked for.
+use std/strings
 
 # Bitwise xor of two bytes, spelled out because Relic has no bitwise
 # operators.
@@ -96,3 +97,62 @@ fun unescape_path(text)
             return {path: "", problem: "unknown escape in path"}
         i = i + 2
     return {path: out, problem: ""}
+
+# One side's recorded state for a path: absent, a folder, or a file
+# with its size and fingerprint. Mode bits are not recorded; the
+# opt-in permission comparison stays a scan-time check.
+fun absent_state()
+    return {kind: "absent", size: 0, fingerprint: ""}
+
+fun dir_state()
+    return {kind: "dir", size: 0, fingerprint: ""}
+
+fun file_state(size, print)
+    return {kind: "file", size: size, fingerprint: print}
+
+fun equal_state(a, b)
+    if a.kind != b.kind
+        return false
+    if a.kind != "file"
+        return true
+    return a.size == b.size and a.fingerprint == b.fingerprint
+
+# A state as one record field: "-", "d", or "f:SIZE:FINGERPRINT".
+fun encode_state(state)
+    if state.kind == "absent"
+        return "-"
+    if state.kind == "dir"
+        return "d"
+    return "f:" + str(state.size) + ":" + state.fingerprint
+
+fun is_fingerprint(text)
+    if len(text) != 8
+        return false
+    let i = 0
+    while i < len(text)
+        if not strings.contains("0123456789abcdef", text[i])
+            return false
+        i = i + 1
+    return true
+
+# The reverse of encode_state. Anything encode_state could not have
+# written is a problem, so a hand-edited or truncated record is
+# reported as damaged instead of being guessed at.
+fun decode_state(text)
+    if text == "-"
+        return {state: absent_state(), problem: ""}
+    if text == "d"
+        return {state: dir_state(), problem: ""}
+    let parts = strings.split(text, ":")
+    if len(parts) != 3 or parts[0] != "f"
+        return {state: absent_state(), problem: "bad state field '" + text + "'"}
+    if not strings.is_digits(parts[1]) or (len(parts[1]) > 1 and strings.starts_with(parts[1], "0"))
+        return {state: absent_state(), problem: "bad file size in state field '" + text + "'"}
+    if not is_fingerprint(parts[2])
+        return {state: absent_state(), problem: "bad fingerprint in state field '" + text + "'"}
+    let size = 0
+    try
+        size = int(parts[1])
+    catch e
+        return {state: absent_state(), problem: "file size out of range in state field '" + text + "'"}
+    return {state: file_state(size, parts[2]), problem: ""}
