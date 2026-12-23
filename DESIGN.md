@@ -36,8 +36,10 @@ walks. Rules are evaluated on a child's relative path before querying its
 kind or size. The walker does not descend into an ignored folder. Because the
 same paths are omitted from both scan maps, none are paired for content
 comparison or included in the copy plan; false type conflicts are avoided.
-Future last-sync/deletion handling should apply the same selection before
-interpreting a previously recorded path's absence as a removal.
+The last-sync record follows the same selection: ignored paths are not
+recorded, a recorded path that later rules skip is dropped from the
+record instead of reading as a deletion, and it classifies as new if a
+later sync stops ignoring it.
 
 Before sync or preview proceeds with active rules, it checks new files and
 folders against native destination lookup. A logically new spelling that
