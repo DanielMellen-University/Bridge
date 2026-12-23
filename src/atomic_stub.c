@@ -1,5 +1,6 @@
 #include "atomic_write.h"
 #include "log_local.h"
+#include "conflict_vault.h"
 #include "two_way_native.h"
 
 /* Unsupported filesystems/platforms must not silently truncate live files. */
@@ -51,4 +52,9 @@ int bridge_tw_list(const char *root, const char *path, bridge_tw_name visit, voi
 int bridge_tw_remove(const char *root, const char *path, const char *expected, size_t length) {
     (void)root; (void)path; (void)expected; (void)length;
     return BRIDGE_WRITE_ERROR;
+}
+
+int bridge_conflict_private(const char *root, int create) {
+    (void)root; (void)create;
+    return -1;
 }

@@ -8,6 +8,7 @@
 #include "atomic_write.h"
 #include "atomic_stage.h"
 #include "log_local.h"
+#include "conflict_vault.h"
 #include "two_way_native.h"
 #include <inttypes.h>
 #include <dirent.h>
@@ -555,6 +556,29 @@ done:
     if (state >= 0) close(state);
     close(dest);
     return log;
+}
+
+static int private_conflict_directory(int fd) {
+    struct stat st;
+    return fstat(fd, &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid == geteuid() &&
+           !(st.st_mode & 077) && !protected_acl(fd);
+}
+
+int bridge_conflict_private(const char *root, int create) {
+    int missing, parent = log_directory(root, create, &missing), result = -1;
+    if (parent < 0) return missing ? 0 : -1;
+    int fd = openat(parent, "conflicts", dir_flags);
+    if (fd < 0 && errno == ENOENT && create) {
+        if (mkdirat(parent, "conflicts", 0700) == 0 || errno == EEXIST)
+            fd = openat(parent, "conflicts", dir_flags);
+    }
+    if (fd < 0 && errno == ENOENT && !create) result = 0;
+    if (fd >= 0) {
+        if (private_conflict_directory(fd)) result = 1;
+        close(fd);
+    }
+    close(parent);
+    return result;
 }
 
 int bridge_log_private(const char *root, int create) {
