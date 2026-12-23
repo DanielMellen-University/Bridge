@@ -861,5 +861,11 @@ put(case_b/.BRIDGE/state.txt "right")
 put(case_a/keep.txt "keep")
 put(case_b/keep.txt "keep")
 expect(record_reserved_case_variants 0 "no differences\n" "" scan case_a case_b)
+# Syncing into a dest whose state folder is a case variant still
+# establishes the record, inside that same folder on a
+# case-insensitive filesystem, and leaves its other contents alone.
+expect(record_case_variant_first_sync 0 "${first_sync}nothing to copy\n" "" sync case_a case_b)
+expect(record_case_variant_second_sync 0 "nothing to copy\n" "" sync case_a case_b)
+expect_text(record_case_variant_state_kept case_b/.BRIDGE/state.txt "right")
 
 message(STATUS "bridge checks passed: ${checks}")
