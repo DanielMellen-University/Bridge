@@ -56,7 +56,8 @@ fun two_folders(rest, command, names)
     return [scan.clean_root(rest[0]), scan.clean_root(rest[1])]
 
 fun run_sync(rest)
-    let roots = two_folders(rest, "sync", "SOURCE and DEST")
+    let options = ignore_options(rest, "sync")
+    let roots = two_folders(options.rest, "sync", "SOURCE and DEST")
     let source = roots[0]
     let dest = roots[1]
     let problem = scan.root_problem(source, "source")
@@ -67,14 +68,14 @@ fun run_sync(rest)
         eprint("bridge: dest path '{dest}' is not a folder")
         os.exit(3)
     let dest_missing = not files.exists(dest)
-    let s = scan.scan(source)
+    let s = scan.scan_filtered(source, options.rules)
     let d = {entries: {}, errors: []}
     if not dest_missing
         problem = scan.root_problem(dest, "dest")
         if problem != ""
             eprint("bridge: " + problem)
             os.exit(3)
-        d = scan.scan(dest)
+        d = scan.scan_filtered(dest, options.rules)
     let errors = []
     for p in s.errors
         append(errors, "source: " + p)

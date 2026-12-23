@@ -306,4 +306,9 @@ put(ignore_scan_right/skip.txt "right bytes")
 put(ignore_scan_left/show.txt "only left")
 expect(ignore_scan_literal 1 "left-only     show.txt\n1 difference: 1 only in left, 0 only in right, 0 changed, 0 type changed\n" "" scan --ignore skip.txt ignore_scan_left ignore_scan_right)
 
+# A changed ignored destination file keeps its original bytes.
+expect(ignore_sync_literal 0 "copy          show.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync --ignore skip.txt ignore_scan_left ignore_scan_right)
+expect_text(ignore_sync_literal ignore_scan_right/skip.txt "right bytes")
+expect_text(ignore_sync_literal ignore_scan_right/show.txt "only left")
+
 message(STATUS "bridge checks passed: ${checks}")
