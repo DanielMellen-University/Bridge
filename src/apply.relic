@@ -8,7 +8,7 @@ use atomic
 # the files inside them because the plan is in path order. Each action
 # that fails adds its shown path to failures and the rest still run.
 # Returns the number of actions that worked.
-fun apply(source_root, dest_root, actions, failures, with_modes = false)
+fun apply(source_root, dest_root, actions, failures, with_modes = false, completed = none)
     let done = 0
     for a in actions
         let target = scan.join(dest_root, a.path)
@@ -33,6 +33,8 @@ fun apply(source_root, dest_root, actions, failures, with_modes = false)
                     next
             else
                 next
+            if completed != none
+                append(completed, {kind: a.kind, path: a.path})
             done = done + 1
         catch e
             append(failures, a.shown)

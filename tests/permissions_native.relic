@@ -194,8 +194,11 @@ if permissions.supported()
     if report.preview_summary(actions) != "preview: 0 to copy, 0 to update, 0 folders to create, 1 mode-only (nothing changed)"
         fail("mode-only preview must not report nothing to do")
     let failed = []
-    if apply.apply(left, right, actions, failed, true) != 1 or len(failed) != 0
+    let completed = []
+    if apply.apply(left, right, actions, failed, true, completed) != 1 or len(failed) != 0
         fail("applying a mode-only plan did not finish")
+    if len(completed) != 1 or completed[0].kind != "chmod" or completed[0].path != "keep.txt"
+        fail("a completed action must retain only its type and relative path")
     let target = right + "/keep.txt"
     if permissions.mode(target) != 416 or permissions.read(target) != "same bytes"
         fail("mode-only plan must preserve bytes")
