@@ -1,0 +1,47 @@
+#include "relic.h"
+#include "atomic_write.h"
+#include <string.h>
+
+static const rl_list *arguments(rl_value args, size_t count) {
+    const rl_list *list;
+    if (args.k != RL_LIST) return NULL;
+    list = (const rl_list *)args.u.o;
+    return list->n == count ? list : NULL;
+}
+
+static const char *path(rl_value value) {
+    const rl_str *text;
+    if (value.k != RL_STR) return NULL;
+    text = (const rl_str *)value.u.o;
+    return text->len && !memchr(text->data, 0, text->len) ? text->data : NULL;
+}
+
+int bridge_atomic_host_mkdir(rl_ctx *cx, rl_value args, rl_value *out) {
+    const rl_list *list = arguments(args, 2);
+    const char *root, *relative;
+    if (!list || !(root = path(list->items[0])) || !(relative = path(list->items[1])))
+        return rl_fail(cx, "atomic directory creation expects root and relative path");
+    if (bridge_atomic_mkdir(root, relative) != 0)
+        return rl_fail(cx, "cannot safely create destination folder");
+    *out = rl_none();
+    return RL_OK;
+}
+
+int bridge_atomic_host_write(rl_ctx *cx, rl_value args, rl_value *out) {
+    const rl_list *list = arguments(args, 6);
+    const char *root, *relative;
+    const rl_str *bytes;
+    struct bridge_write_options options = {-1, 0, NULL, NULL};
+    if (!list || !(root = path(list->items[0])) || !(relative = path(list->items[1])) ||
+        list->items[2].k != RL_STR || list->items[3].k != RL_INT ||
+        list->items[3].u.i < -1 || list->items[3].u.i > 0777 ||
+        list->items[4].k != RL_BOOL || list->items[5].k != RL_BOOL)
+        return rl_fail(cx, "atomic write expects root, relative path, bytes, ordinary mode and flags");
+    bytes = (const rl_str *)list->items[2].u.o;
+    options.mode = (int)list->items[3].u.i;
+    options.fresh = list->items[4].u.b;
+    if (bridge_atomic_write(root, relative, bytes->data, bytes->len, &options) != 0)
+        return rl_fail(cx, "cannot safely publish destination bytes");
+    *out = rl_none();
+    return RL_OK;
+}

@@ -15,6 +15,8 @@
 #endif
 
 int bridge_builtin(const char *name, rl_value *out);
+int bridge_atomic_host_write(rl_ctx *cx, rl_value args, rl_value *out);
+int bridge_atomic_host_mkdir(rl_ctx *cx, rl_value args, rl_value *out);
 
 static int named(rl_value v, const char *name) {
     const rl_str *s;
@@ -414,6 +416,10 @@ static int bridge_host_call(rl_ctx *cx, rl_fun *self, int argc,
     rl_value fallback;
     int status;
     (void)self;
+    if (argc == 2 && named(argv[0], "bridge_atomic_write"))
+        return bridge_atomic_host_write(cx, argv[1], out);
+    if (argc == 2 && named(argv[0], "bridge_atomic_mkdir"))
+        return bridge_atomic_host_mkdir(cx, argv[1], out);
     if (argc == 2 && named(argv[0], "bridge_permissions_supported")) {
         if (argv[1].k != RL_LIST || ((const rl_list *)argv[1].u.o)->n != 0)
             return rl_fail(cx, "bridge permissions capability takes no arguments");
