@@ -824,4 +824,21 @@ expect(record_tamper_recovery 0 "${first_sync}update        a.txt\nsynced: 0 cop
 file(WRITE "${TMP}/heal_d/.bridge/last-sync.txt" "bridge-last-sync 1\nf:3:")
 expect(record_truncated 3 "" "bridge: last-sync record 'heal_d/.bridge/last-sync.txt' is damaged: record is truncated\nbridge: nothing was changed; delete that file to treat the next sync as a first sync\n" sync --preview heal_s heal_d)
 
+# Empty and same-folder syncs still establish a record.
+file(MAKE_DIRECTORY "${TMP}/bare_s")
+expect(record_missing_dest_empty 0 "${first_sync}nothing to copy\n" "" sync bare_s bare_d)
+expect_text(record_empty_written bare_d/.bridge/last-sync.txt "bridge-last-sync 1\nchecksum 483e7b28\n")
+expect(record_empty_second 0 "nothing to copy\n" "" sync bare_s bare_d)
+put(bare_s/new.txt "new\n")
+expect(record_empty_then_new 0 "copy          new.txt (new-left)\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync bare_s bare_d)
+
+file(MAKE_DIRECTORY "${TMP}/self_sync")
+put(self_sync/a.txt "a1\n")
+expect(record_same_folder 0 "${first_sync}nothing to copy\n" "" sync self_sync self_sync)
+expect_dir(record_same_folder_state self_sync/.bridge)
+expect(record_same_folder_scan 0 "no differences\n" "" scan self_sync self_sync)
+put(self_sync/a.txt "a2\n")
+expect(record_same_folder_change 0 "nothing to copy\n" "" sync self_sync self_sync)
+expect(record_same_folder_settled 0 "nothing to copy\n" "" sync self_sync self_sync)
+
 message(STATUS "bridge checks passed: ${checks}")
