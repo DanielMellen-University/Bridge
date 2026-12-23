@@ -3,6 +3,7 @@
 #endif
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <aclapi.h>
 #include "atomic_path.h"
 #include "atomic_write.h"
 #include <stdlib.h>
@@ -176,6 +177,17 @@ static int same_sid(PSID a, PSID b) {
     return a && b ? EqualSid(a, b) : a == b;
 }
 
+static int same_acl(const ACL *a, const ACL *b) {
+    if (!a || !b) return a == b;
+    if (a->AceCount != b->AceCount) return 0;
+    for (DWORD i = 0; i < a->AceCount; ++i) {
+        ACE_HEADER *first, *second;
+        if (!GetAce((PACL)a, i, (void **)&first) || !GetAce((PACL)b, i, (void **)&second) ||
+            first->AceSize != second->AceSize || memcmp(first, second, first->AceSize) != 0) return 0;
+    }
+    return 1;
+}
+
 static int same_security(HANDLE original, HANDLE staged) {
     PSECURITY_DESCRIPTOR a = security(original), b = security(staged);
     PSID owner_a, owner_b, group_a, group_b;
@@ -194,32 +206,141 @@ static int same_security(HANDLE original, HANDLE staged) {
         !GetSecurityDescriptorControl(a, &control_a, &revision_a) ||
         !GetSecurityDescriptorControl(b, &control_b, &revision_b)) goto done;
     okay = same_sid(owner_a, owner_b) && same_sid(group_a, group_b) && present_a == present_b &&
-           ((control_a ^ control_b) & SE_DACL_PROTECTED) == 0 &&
-           (acl_a && acl_b ? acl_a->AclSize == acl_b->AclSize &&
-                            memcmp(acl_a, acl_b, acl_a->AclSize) == 0 : acl_a == acl_b);
+           ((control_a ^ control_b) & SE_DACL_PROTECTED) == 0 && same_acl(acl_a, acl_b);
 done:
     free(a);
     free(b);
     return okay;
 }
 
-static wchar_t *create_stage(const wchar_t *parent) {
+static int apply_final_security(HANDLE expected, HANDLE staged) {
+    PSECURITY_DESCRIPTOR descriptor = security(expected);
+    SECURITY_DESCRIPTOR_CONTROL control;
+    DWORD revision;
+    PACL desired, explicit_only = NULL;
+    SECURITY_INFORMATION flags = DACL_SECURITY_INFORMATION;
+    BOOL present, ignored;
+    int okay = 0;
+    if (!descriptor || !GetSecurityDescriptorDacl(descriptor, &present, &desired, &ignored) ||
+        !present || !desired || !GetSecurityDescriptorControl(descriptor, &control, &revision)) goto done;
+    if (control & SE_DACL_PROTECTED) {
+        flags |= PROTECTED_DACL_SECURITY_INFORMATION;
+    } else {
+        /* The staged file is itself a sibling, so it gets the exact same
+         * inherited rules at this level, not from a deeper temp folder. */
+        flags |= UNPROTECTED_DACL_SECURITY_INFORMATION;
+        explicit_only = malloc(desired->AclSize);
+        if (!explicit_only || !InitializeAcl(explicit_only, desired->AclSize, desired->AclRevision)) goto done;
+        for (DWORD i = 0; i < desired->AceCount; ++i) {
+            ACE_HEADER *ace;
+            if (!GetAce(desired, i, (void **)&ace)) goto done;
+            if (!(ace->AceFlags & INHERITED_ACE) &&
+                !AddAce(explicit_only, desired->AclRevision, MAXDWORD, ace, ace->AceSize)) goto done;
+        }
+        desired = explicit_only;
+    }
+    if (SetSecurityInfo(staged, SE_FILE_OBJECT, flags, NULL, NULL, desired, NULL) != ERROR_SUCCESS) goto done;
+    okay = same_security(expected, staged);
+done:
+    free(explicit_only);
+    free(descriptor);
+    return okay;
+}
+
+struct owner_only {
+    SECURITY_DESCRIPTOR descriptor;
+    SECURITY_ATTRIBUTES attributes;
+    TOKEN_USER *user;
+    ACL *acl;
+};
+
+static int private_policy(struct owner_only *policy) {
+    HANDLE token;
+    DWORD size = 0, acl_size;
+    PSID sid;
+    memset(policy, 0, sizeof *policy);
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return 0;
+    (void)GetTokenInformation(token, TokenUser, NULL, 0, &size);
+    if (!size || size > 65536 || !(policy->user = malloc(size)) ||
+        !GetTokenInformation(token, TokenUser, policy->user, size, &size)) {
+        CloseHandle(token);
+        return 0;
+    }
+    CloseHandle(token);
+    sid = policy->user->User.Sid;
+    if (!IsValidSid(sid)) return 0;
+    acl_size = sizeof(ACL) + offsetof(ACCESS_ALLOWED_ACE, SidStart) + GetLengthSid(sid);
+    policy->acl = malloc(acl_size);
+    if (!policy->acl || !InitializeAcl(policy->acl, acl_size, ACL_REVISION) ||
+        !AddAccessAllowedAce(policy->acl, ACL_REVISION, FILE_ALL_ACCESS, sid) ||
+        !InitializeSecurityDescriptor(&policy->descriptor, SECURITY_DESCRIPTOR_REVISION) ||
+        !SetSecurityDescriptorDacl(&policy->descriptor, TRUE, policy->acl, FALSE) ||
+        !SetSecurityDescriptorControl(&policy->descriptor, SE_DACL_PROTECTED, SE_DACL_PROTECTED))
+        return 0;
+    policy->attributes.nLength = sizeof policy->attributes;
+    policy->attributes.lpSecurityDescriptor = &policy->descriptor;
+    policy->attributes.bInheritHandle = FALSE;
+    return 1;
+}
+
+static int owner_only_handle(HANDLE handle, PSID user) {
+    PSECURITY_DESCRIPTOR descriptor = security(handle);
+    SECURITY_DESCRIPTOR_CONTROL control;
+    DWORD revision;
+    PACL acl;
+    ACCESS_ALLOWED_ACE *ace;
+    BOOL present, ignored;
+    int okay = 0;
+    if (descriptor && GetSecurityDescriptorControl(descriptor, &control, &revision) &&
+        (control & SE_DACL_PROTECTED) &&
+        GetSecurityDescriptorDacl(descriptor, &present, &acl, &ignored) && present && acl &&
+        acl->AceCount == 1 && GetAce(acl, 0, (void **)&ace) &&
+        ace->Header.AceType == ACCESS_ALLOWED_ACE_TYPE && EqualSid(&ace->SidStart, user))
+        okay = 1;
+    free(descriptor);
+    return okay;
+}
+
+static HANDLE create_sibling(const wchar_t *parent, DWORD access, SECURITY_ATTRIBUTES *policy) {
     static uint64_t counter;
     const uint64_t seed = ((uint64_t)GetCurrentProcessId() << 32) ^ GetTickCount64() ^ ++counter;
     for (unsigned i = 0; i < 64; ++i) {
         char name[BRIDGE_STAGE_CAP];
         wchar_t wide[BRIDGE_STAGE_CAP];
         wchar_t *path;
+        HANDLE file;
+        DWORD reason;
         bridge_stage_name(name, seed + i);
         for (size_t j = 0; j < BRIDGE_STAGE_CAP; ++j) wide[j] = (unsigned char)name[j];
         path = join(parent, wide);
-        if (!path) return NULL;
-        if (CreateDirectoryW(path, NULL)) return path;
-        DWORD reason = GetLastError();
+        if (!path) return INVALID_HANDLE_VALUE;
+        file = CreateFileW(path, access, FILE_SHARE_READ | FILE_SHARE_DELETE, policy, CREATE_NEW,
+                           FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+        reason = GetLastError();
         free(path);
-        if (reason != ERROR_ALREADY_EXISTS && reason != ERROR_FILE_EXISTS) return NULL;
+        if (!failed(file)) return file;
+        if (reason != ERROR_ALREADY_EXISTS && reason != ERROR_FILE_EXISTS) break;
     }
-    return NULL;
+    return INVALID_HANDLE_VALUE;
+}
+
+static void remove_sibling(HANDLE file) {
+    FILE_DISPOSITION_INFO disposition;
+    if (failed(file)) return;
+    disposition.DeleteFile = TRUE;
+    (void)SetFileInformationByHandle(file, FileDispositionInfo, &disposition, sizeof disposition);
+    (void)CloseHandle(file);
+}
+
+static int ordinary_stored_metadata(HANDLE file, DWORD attrs) {
+    unsigned char buffer[4096];
+    FILE_STREAM_INFO *stream = (FILE_STREAM_INFO *)buffer;
+    const DWORD supported = FILE_ATTRIBUTE_NORMAL | FILE_ATTRIBUTE_ARCHIVE;
+    /* Unknown file attributes or attached data streams must not vanish. */
+    if ((attrs & ~supported) ||
+        !GetFileInformationByHandleEx(file, FileStreamInfo, stream, sizeof buffer)) return 0;
+    return stream->NextEntryOffset == 0 && stream->StreamNameLength == sizeof(L"::$DATA") - sizeof(wchar_t) &&
+           memcmp(stream->StreamName, L"::$DATA", stream->StreamNameLength) == 0;
 }
 
 static void checkpoint(const struct bridge_write_options *opts, const char *phase) {
@@ -244,32 +365,36 @@ static int publish(HANDLE file, const wchar_t *path, int fresh) {
 int bridge_atomic_write(const char *root, const char *relative, const char *bytes,
                         size_t length, const struct bridge_write_options *opts) {
     struct bridge_win_target target;
-    HANDLE old = INVALID_HANDLE_VALUE, file = INVALID_HANDLE_VALUE, dir = INVALID_HANDLE_VALUE;
+    HANDLE old = INVALID_HANDLE_VALUE, file = INVALID_HANDLE_VALUE, reference = INVALID_HANDLE_VALUE;
     BY_HANDLE_FILE_INFORMATION prior, current;
-    wchar_t *stage = NULL, *payload = NULL;
-    int result = -1;
+    struct owner_only policy = {0};
+    int result = BRIDGE_WRITE_ERROR;
     size_t at = 0;
     if (opts->mode != -1 || prepare_target(root, relative, &target) != 0) return -1;
     if (!opts->fresh) {
-        old = CreateFileW(target.path, GENERIC_WRITE | FILE_READ_ATTRIBUTES | READ_CONTROL,
+        old = CreateFileW(target.path, GENERIC_READ | GENERIC_WRITE | FILE_READ_ATTRIBUTES | READ_CONTROL,
                           FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
                           FILE_FLAG_OPEN_REPARSE_POINT, NULL);
         if (failed(old) || !ordinary(old, &prior)) goto done;
+        if (!ordinary_stored_metadata(old, prior.dwFileAttributes)) {
+            result = BRIDGE_WRITE_METADATA;
+            goto done;
+        }
     } else {
         DWORD attrs = GetFileAttributesW(target.path), reason = GetLastError();
         if (attrs != INVALID_FILE_ATTRIBUTES || reason != ERROR_FILE_NOT_FOUND) goto done;
     }
-    stage = create_stage(target.parent);
-    if (!stage) goto done;
-    dir = lock_directory(stage);
-    if (failed(dir)) goto done;
+    if (!private_policy(&policy)) goto done;
+    file = create_sibling(target.parent, GENERIC_WRITE | DELETE | FILE_READ_ATTRIBUTES | READ_CONTROL | WRITE_DAC,
+                          &policy.attributes);
+    if (failed(file) || !ordinary(file, &current) || !owner_only_handle(file, policy.user->User.Sid)) goto done;
+    if (opts->fresh) {
+        /* An empty normal sibling supplies the destination's actual default
+         * security descriptor, including non-propagating direct-child rules. */
+        reference = create_sibling(target.parent, DELETE | READ_CONTROL | FILE_READ_ATTRIBUTES, NULL);
+        if (failed(reference)) goto done;
+    }
     checkpoint(opts, "staged");
-    payload = join(stage, L"payload");
-    if (!payload) goto done;
-    file = CreateFileW(payload, GENERIC_WRITE | DELETE | FILE_READ_ATTRIBUTES | READ_CONTROL,
-                       FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, CREATE_NEW,
-                       FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
-    if (failed(file) || !ordinary(file, &current) || (!opts->fresh && !same_security(old, file))) goto done;
     while (at < length) {
         const DWORD size = (DWORD)(length - at > 65536 ? 65536 : length - at);
         DWORD actual = 0;
@@ -279,6 +404,10 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
     }
     if (!FlushFileBuffers(file) || !ordinary(file, &current) ||
         (((uint64_t)current.nFileSizeHigh << 32) | current.nFileSizeLow) != length) goto done;
+    if (!apply_final_security(opts->fresh ? reference : old, file) || !FlushFileBuffers(file)) {
+        result = BRIDGE_WRITE_METADATA;
+        goto done;
+    }
     checkpoint(opts, "before-rename");
     if (!opts->fresh) {
         HANDLE latest = CreateFileW(target.path, FILE_READ_ATTRIBUTES,
@@ -294,13 +423,12 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
     result = 0;
     checkpoint(opts, "after-rename");
 done:
-    if (!failed(file)) CloseHandle(file);
+    if (result == BRIDGE_WRITE_OK) (void)CloseHandle(file);
+    else remove_sibling(file);
+    remove_sibling(reference);
     if (!failed(old)) CloseHandle(old);
-    if (result != 0 && payload && !failed(dir)) (void)DeleteFileW(payload);
-    if (!failed(dir)) CloseHandle(dir);
-    if (stage) (void)RemoveDirectoryW(stage);
-    free(payload);
-    free(stage);
+    free(policy.acl);
+    free(policy.user);
     drop_target(&target);
     return result;
 }
