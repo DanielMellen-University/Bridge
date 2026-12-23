@@ -95,7 +95,7 @@ A path that is a file on one side and a folder on the other is shown as a `confl
 | Code | Meaning |
 |---|---|
 | 0 | the folders are the same, sync finished, or help or version was printed |
-| 1 | scan found differences, or sync stopped on a conflict |
+| 1 | scan found differences, sync stopped on a conflict, or preview found a conflict |
 | 2 | wrong command or arguments |
 | 3 | a folder is missing or not a folder, a path could not be read, or sync could not write a file |
 
