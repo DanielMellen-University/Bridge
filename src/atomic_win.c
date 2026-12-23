@@ -342,6 +342,41 @@ static int owner_only_handle(HANDLE handle, PSID user, int require_protection, i
     return okay;
 }
 
+int bridge_tw_read(const char *root, const char *relative, int private_file,
+                   char **out, size_t *size) {
+    struct bridge_win_target target;
+    HANDLE file;
+    BY_HANDLE_FILE_INFORMATION before, after;
+    struct owner_only policy = {0};
+    char *buffer = NULL;
+    int result = -1;
+    if (prepare_target(root, relative, &target) != 0) return -1;
+    file = CreateFileW(target.path, GENERIC_READ | FILE_READ_ATTRIBUTES | READ_CONTROL,
+                       FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (failed(file) || !ordinary(file, &before) ||
+        (private_file && (!private_policy(&policy, 0, 0) ||
+             !owner_only_handle(file, policy.user->User.Sid, 0, 0, 1)))) goto done;
+    const uint64_t length = ((uint64_t)before.nFileSizeHigh << 32) | before.nFileSizeLow;
+    if (length > BRIDGE_TW_FILE_LIMIT || !(buffer = malloc(length ? (size_t)length : 1))) goto done;
+    for (size_t at = 0; at < length;) {
+        DWORD n, want = (DWORD)(length - at > 65536 ? 65536 : length - at);
+        if (!ReadFile(file, buffer + at, want, &n, NULL) || !n) goto done;
+        at += n;
+    }
+    if (!ordinary(file, &after) || !same_object(&before, &after)) goto done;
+    *out = buffer;
+    *size = (size_t)length;
+    buffer = NULL;
+    result = 0;
+done:
+    free(buffer);
+    free(policy.acl);
+    free(policy.user);
+    if (!failed(file)) CloseHandle(file);
+    drop_target(&target);
+    return result;
+}
+
 #if defined(BRIDGE_TEST_LOG_OWNER_CHECK)
 /* Synthetic ACL descriptor fixture; never present in the shipped CLI. */
 int bridge_test_log_owner_policy(PSECURITY_DESCRIPTOR descriptor, PSID user) {

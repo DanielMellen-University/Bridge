@@ -173,6 +173,42 @@ static int protected_acl(int fd) {
 #endif
 }
 
+int bridge_tw_read(const char *root, const char *relative, int private_file,
+                   char **out, size_t *size) {
+    const char *leaf = NULL;
+    char *copy, *buffer = NULL;
+    int parent, fd = -1, result = -1;
+    struct stat before, after;
+    if (!root[0] || !bridge_atomic_relative(relative, 0) || !(copy = strdup(relative))) return -1;
+    parent = target_parent(root, copy, &leaf);
+    if (parent < 0) goto done;
+    fd = openat(parent, leaf, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0 || fstat(fd, &before) != 0 || !plain_file(&before) ||
+        (private_file && (before.st_uid != geteuid() || (before.st_mode & 077) || protected_acl(fd))) ||
+        before.st_size < 0 || (uintmax_t)before.st_size > BRIDGE_TW_FILE_LIMIT) goto done;
+    size_t length = (size_t)before.st_size;
+    buffer = malloc(length ? length : 1);
+    if (!buffer) goto done;
+    for (size_t at = 0; at < length;) {
+        ssize_t n = read(fd, buffer + at, length - at > 65536 ? 65536 : length - at);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) goto done;
+        at += (size_t)n;
+    }
+    if (fstatat(parent, leaf, &after, AT_SYMLINK_NOFOLLOW) != 0 || !same_file(&before, &after))
+        goto done;
+    *out = buffer;
+    *size = length;
+    buffer = NULL;
+    result = 0;
+done:
+    free(buffer);
+    if (fd >= 0) close(fd);
+    if (parent >= 0) close(parent);
+    free(copy);
+    return result;
+}
+
 #if defined(__linux__)
 #define ATTRIBUTE_LIMIT 65536
 

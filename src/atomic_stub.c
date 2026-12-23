@@ -36,3 +36,9 @@ int bridge_tw_pair(const char *left, const char *right, struct bridge_root_pair 
     (void)left; (void)right; (void)out;
     return -1;
 }
+
+int bridge_tw_read(const char *root, const char *path, int private_file,
+                   char **out, size_t *size) {
+    (void)root; (void)path; (void)private_file; (void)out; (void)size;
+    return -1;
+}

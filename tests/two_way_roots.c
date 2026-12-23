@@ -1,5 +1,6 @@
 #include "two_way_native.h"
 #include <string.h>
+#include <stdlib.h>
 
 int main(int argc, char **argv) {
     struct bridge_root_pair pair, reverse;
@@ -11,5 +12,16 @@ int main(int argc, char **argv) {
     if (!bridge_tw_pair(argv[1], argv[3], &reverse) ||
         !bridge_tw_pair(argv[3], argv[1], &reverse) ||
         !bridge_tw_pair(argv[1], argv[1], &reverse)) return 4;
+    char *bytes = NULL;
+    size_t n = 0;
+    if (bridge_tw_read(argv[1], "nested/input.txt", 0, &bytes, &n) ||
+        n != 7 || memcmp(bytes, "fixture", n)) {
+        free(bytes);
+        return 5;
+    }
+    free(bytes);
+    if (!bridge_tw_read(argv[1], "../right/file", 0, &bytes, &n) ||
+        !bridge_tw_read(argv[1], "nested", 0, &bytes, &n) ||
+        !bridge_tw_read(argv[1], "missing", 0, &bytes, &n)) return 6;
     return 0;
 }
