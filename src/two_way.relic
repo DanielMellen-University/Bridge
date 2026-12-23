@@ -113,9 +113,9 @@ fun describe(a)
     else if direction == "to-right"
         direction = "left -> right"
     else if direction == "remove-left"
-        direction = "remove from left"
+        direction = "move to trash on left"
     else if direction == "remove-right"
-        direction = "remove from right"
+        direction = "move to trash on right"
     return direction + ": " + two_way_record.show_path(a.path)
 
 fun show(plan, preservation = false)
