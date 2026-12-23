@@ -92,7 +92,7 @@ A path that is a file on one side and a folder on the other is shown as a `confl
 
 ## The last-sync record
 
-After each successful sync, Bridge stores a record of what every path looked like on both sides in `DEST/.bridge/last-sync.txt`. The `.bridge` folder at the top of either folder is reserved for Bridge state: it is never scanned, compared or copied, so do not keep your own files there. A `.bridge` folder deeper in the tree is ordinary data. The record belongs to the DEST folder and assumes the same SOURCE and DEST pair each time; if you point a different source at the same dest, delete the record first so the next sync starts fresh.
+After each successful sync, Bridge stores a record of what every path looked like on both sides in `DEST/.bridge/last-sync.txt`. The `.bridge` folder at the top of either folder is reserved for Bridge state, case variants included: it is never scanned, compared or copied, so do not keep your own files there. A `.bridge` folder deeper in the tree is ordinary data. The record belongs to the DEST folder and assumes the same SOURCE and DEST pair each time; if you point a different source at the same dest, delete the record first so the next sync starts fresh.
 
 The next sync compares both folders against the record and labels each path that moved:
 

@@ -66,8 +66,10 @@ fun walk(root, rel, entries, errors, rules, with_modes)
             child_rel = rel + "/" + name
         # ".bridge" at a root is reserved for Bridge state, such as the
         # last-sync record, and is never scanned, compared or copied.
-        # A nested folder with that name is ordinary user data.
-        if rel == "" and name == ".bridge"
+        # Case variants are reserved too, because on a case-insensitive
+        # filesystem they are the same folder. A nested folder with
+        # that name is ordinary user data.
+        if rel == "" and strings.lower(name) == ".bridge"
             next
         if ignore.matches(rules, child_rel)
             next

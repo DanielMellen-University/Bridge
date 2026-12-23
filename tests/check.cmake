@@ -841,4 +841,13 @@ put(self_sync/a.txt "a2\n")
 expect(record_same_folder_change 0 "nothing to copy\n" "" sync self_sync self_sync)
 expect(record_same_folder_settled 0 "nothing to copy\n" "" sync self_sync self_sync)
 
+# Case variants of the reserved folder are reserved too, for
+# case-insensitive filesystems where they are the same folder.
+file(MAKE_DIRECTORY "${TMP}/case_a/.Bridge" "${TMP}/case_b/.BRIDGE")
+put(case_a/.Bridge/state.txt "left")
+put(case_b/.BRIDGE/state.txt "right")
+put(case_a/keep.txt "keep")
+put(case_b/keep.txt "keep")
+expect(record_reserved_case_variants 0 "no differences\n" "" scan case_a case_b)
+
 message(STATUS "bridge checks passed: ${checks}")
