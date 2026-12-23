@@ -252,7 +252,7 @@ fun show_preservation(proposal, retention)
     for item in retention.copies
         print("preserve " + item.side + " " + two_way_record.show_path(item.original) + " -> " + two_way_conflict_store.archive_path(item))
 
-fun preserve_conflicts(proposal, preview)
+fun preserve_conflicts(left, right, proposal, preview)
     if len(proposal.conflicts) == 0
         print("no conflicts to preserve; no sync changes applied")
         return 0
@@ -261,15 +261,36 @@ fun preserve_conflicts(proposal, preview)
     if preview
         print("preview: no copies written and no sync changes applied")
         return 1
-    eprint("bridge: conflict copies are not writable in this build; use --preview")
-    return 3
+    if len(retention.copies) == 0
+        print("no safe file versions to preserve; no sync changes applied")
+        return 1
+    if len(retention.copies) > 4096
+        fail("conflict preservation exceeds the bounded copy limit")
+    two_way_conflict_store.validate_baseline(left, right, proposal)
+    two_way_conflict_store.verify_originals(left, right, retention)
+    let ordered = two_way_conflict_store.preflight(right, retention)
+    if two_way_io.conflict_vault(right, true) != "private"
+        fail("cannot create or open the owner-private conflict archive")
+    let written = 0
+    let reused = 0
+    for entry in ordered
+        two_way_conflict_store.validate_baseline(left, right, proposal)
+        if two_way_conflict_store.apply_one(left, right, entry)
+            written = written + 1
+        else
+            reused = reused + 1
+    two_way_conflict_store.validate_baseline(left, right, proposal)
+    two_way_conflict_store.verify_originals(left, right, retention)
+    print(str(written) + " conflict copies written, " + str(reused) + " already verified")
+    print("conflicts remain; no sync changes applied and last-success record unchanged")
+    return 1
 
 fun run(left, right, rules, preview, allow_delete, keep_conflicts = false)
     try
         let proposal = prepare(left, right, rules)
         show(proposal, keep_conflicts)
         if keep_conflicts
-            return preserve_conflicts(proposal, preview)
+            return preserve_conflicts(left, right, proposal, preview)
         if len(proposal.conflicts) > 0
             eprint("bridge: two-way sync stopped; nothing was changed")
             return 1
