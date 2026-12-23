@@ -1,4 +1,6 @@
 use ../src/permissions
+use ../src/scan
+use ../src/ignore
 use std/os
 
 let platform = os.args()[0]
@@ -115,3 +117,15 @@ if permissions.transition(416, 489) != "mode 0640 -> 0751"
     fail("permission transition display must spell out old and new modes")
 if permissions.transition(none, 384) != "mode 0600"
     fail("new-file mode display needs no invented old permission")
+
+
+if permissions.supported()
+    let root = os.args()[1] + "/scan-s"
+    let safe = scan.scan_filtered(root, [ignore.compile("excluded.txt"), ignore.compile("link")], true)
+    if len(keys(safe.entries)) != 1 or safe.entries["keep.txt"].mode != 416 or len(safe.errors) != 0
+        fail("permission scanning did not honor exclusions before native inspection")
+    let fail_closed = scan.scan_filtered(root, [ignore.compile("excluded.txt")], true)
+    if len(fail_closed.errors) != 1 or fail_closed.errors[0] != "link"
+        fail("permission scanning neither refuses nor follows a listed symlink")
+    if scan.root_problem(root + "/link", "test", true) == ""
+        fail("permission scanning allowed a symlink root")
