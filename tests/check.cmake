@@ -319,4 +319,8 @@ expect(ignore_tree 0 "mkdir         cache2/\ncopy          cache2/b.txt\nsynced:
 expect_text(ignore_tree ignore_tree_d/cache/deep/a.txt "dest")
 expect_text(ignore_tree ignore_tree_d/cache2/b.txt "included")
 
+expect(ignore_dot_rule 2 "" "bridge: --ignore: dot path components are not supported\n${usage}" scan --ignore ../x ignore_scan_left ignore_scan_right)
+expect(ignore_absolute_drive 2 "" "bridge: --ignore: drive prefixes and colons are not supported\n${usage}" scan --ignore C:/x ignore_scan_left ignore_scan_right)
+expect(ignore_empty_rule 2 "" "bridge: --ignore: pattern cannot be empty\n${usage}" scan --ignore / ignore_scan_left ignore_scan_right)
+
 message(STATUS "bridge checks passed: ${checks}")

@@ -4,6 +4,21 @@ use std/strings
 
 # A bare name matches at any depth. Slash-containing rules are rooted.
 # A leading slash can explicitly root a simple name.
+# Reject path constructs that are not relative rule components. An
+# optional leading slash anchors a rule; it is not an absolute path.
+fun rule_problem(rule)
+    let path = strings.replace(rule, "\\", "/")
+    if path == "" or path == "/"
+        return "pattern cannot be empty"
+    if strings.contains(path, "//")
+        return "empty path component"
+    if strings.contains(path, ":")
+        return "drive prefixes and colons are not supported"
+    for part in strings.split(path, "/")
+        if part == "." or part == ".."
+            return "dot path components are not supported"
+    return ""
+
 fun compile(rule)
     let path = strings.replace(rule, "\\", "/")
     let rooted = strings.starts_with(path, "/")

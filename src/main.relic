@@ -36,8 +36,9 @@ fun ignore_options(rest, command)
     while i < len(rest) and rest[i] == "--ignore"
         if i + 1 >= len(rest) or rest[i + 1] == "--"
             usage_error("--ignore needs a pattern for {command}")
-        if rest[i + 1] == ""
-            usage_error("--ignore pattern cannot be empty")
+        let problem = ignore.rule_problem(rest[i + 1])
+        if problem != ""
+            usage_error("--ignore: " + problem)
         append(rules, ignore.compile(rest[i + 1]))
         i = i + 2
     return {rest: slice(rest, i, len(rest)), rules: rules}
