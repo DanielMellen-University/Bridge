@@ -874,3 +874,13 @@ expect(record_case_variant_second_sync 0 "nothing to copy\n" "" sync case_a case
 expect_text(record_case_variant_state_kept case_b/.BRIDGE/state.txt "right")
 
 message(STATUS "bridge checks passed: ${checks}")
+
+# Staging directories left by a killed operation are not sync inputs.
+file(MAKE_DIRECTORY "${TMP}/stage_scan_l/sub/.bridge-stage-0123456789abcdef"
+                    "${TMP}/stage_scan_r/sub/.BRIDGE-STAGE-ABCDEF0123456789")
+put(stage_scan_l/sub/.bridge-stage-0123456789abcdef/new "partial left bytes")
+put(stage_scan_r/sub/.BRIDGE-STAGE-ABCDEF0123456789/new "partial right bytes")
+expect(stage_names_reserved 0 "no differences\n" "" scan stage_scan_l stage_scan_r)
+put(stage_scan_l/sub/.bridge-stage-0123456789abcdeg "real user file")
+expect(stage_near_match_scanned 1 "left-only     sub/.bridge-stage-0123456789abcdeg\n1 difference: 1 only in left, 0 only in right, 0 changed, 0 type changed\n" ""
+       scan stage_scan_l stage_scan_r)
