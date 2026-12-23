@@ -16,6 +16,7 @@
 
 int bridge_builtin(const char *name, rl_value *out);
 int bridge_atomic_host_write(rl_ctx *cx, rl_value args, rl_value *out);
+int bridge_atomic_host_checked_write(rl_ctx *cx, rl_value args, rl_value *out);
 int bridge_atomic_host_kind(rl_ctx *cx, rl_value args, rl_value *out);
 int bridge_atomic_host_mkdir(rl_ctx *cx, rl_value args, rl_value *out);
 int bridge_log_host_escape(rl_ctx *cx, rl_value args, rl_value *out);
@@ -23,6 +24,14 @@ int bridge_log_host_stamp(rl_ctx *cx, rl_value args, rl_value *out);
 int bridge_log_host_status(rl_ctx *cx, rl_value args, rl_value *out);
 int bridge_log_host_append(rl_ctx *cx, rl_value args, rl_value *out);
 int bridge_log_host_view(rl_ctx *cx, rl_value args, rl_value *out);
+
+int bridge_tw_host_pair(rl_ctx *cx, rl_value args, rl_value *out);
+int bridge_tw_host_size(rl_ctx *cx, rl_value args, rl_value *out);
+int bridge_tw_host_digest(rl_ctx *cx, rl_value args, rl_value *out);
+int bridge_tw_host_read(rl_ctx *cx, rl_value args, rl_value *out);
+int bridge_tw_host_list(rl_ctx *cx, rl_value args, rl_value *out);
+int bridge_tw_host_remove(rl_ctx *cx, rl_value args, rl_value *out);
+int bridge_tw_host_prepare(rl_ctx *cx, rl_value args, rl_value *out);
 
 static int named(rl_value v, const char *name) {
     const rl_str *s;
@@ -428,6 +437,20 @@ static int bridge_host_call(rl_ctx *cx, rl_fun *self, int argc,
     rl_value fallback;
     int status;
     (void)self;
+    if (argc == 2 && named(argv[0], "bridge_tw_pair"))
+        return bridge_tw_host_pair(cx, argv[1], out);
+    if (argc == 2 && named(argv[0], "bridge_tw_size"))
+        return bridge_tw_host_size(cx, argv[1], out);
+    if (argc == 2 && named(argv[0], "bridge_tw_digest"))
+        return bridge_tw_host_digest(cx, argv[1], out);
+    if (argc == 2 && named(argv[0], "bridge_tw_read"))
+        return bridge_tw_host_read(cx, argv[1], out);
+    if (argc == 2 && named(argv[0], "bridge_tw_list"))
+        return bridge_tw_host_list(cx, argv[1], out);
+    if (argc == 2 && named(argv[0], "bridge_tw_remove"))
+        return bridge_tw_host_remove(cx, argv[1], out);
+    if (argc == 2 && named(argv[0], "bridge_tw_prepare"))
+        return bridge_tw_host_prepare(cx, argv[1], out);
     if (argc == 2 && named(argv[0], "bridge_log_escape"))
         return bridge_log_host_escape(cx, argv[1], out);
     if (argc == 2 && named(argv[0], "bridge_log_stamp"))
@@ -440,6 +463,8 @@ static int bridge_host_call(rl_ctx *cx, rl_fun *self, int argc,
         return bridge_log_host_view(cx, argv[1], out);
     if (argc == 2 && named(argv[0], "bridge_atomic_write"))
         return bridge_atomic_host_write(cx, argv[1], out);
+    if (argc == 2 && named(argv[0], "bridge_atomic_checked_write"))
+        return bridge_atomic_host_checked_write(cx, argv[1], out);
     if (argc == 2 && named(argv[0], "bridge_atomic_kind"))
         return bridge_atomic_host_kind(cx, argv[1], out);
     if (argc == 2 && named(argv[0], "bridge_atomic_mkdir"))

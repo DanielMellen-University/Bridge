@@ -1,0 +1,88 @@
+# A distinct last-success format for a pair of roots. The one-way
+# classification record remains compatible and is never a delete arbiter.
+use std/maps
+use std/strings
+use record
+use scan
+use two_way_plan
+
+let HEADER = "bridge-two-way-last-sync 1"
+
+fun token(text, alphabet, limit)
+    if len(text) == 0 or len(text) > limit
+        return false
+    let i = 0
+    while i < len(text)
+        if not strings.contains(alphabet, text[i])
+            return false
+        i = i + 1
+    return true
+
+fun valid_identity(text) = token(text, "0123456789abcdef:", 96)
+fun valid_digest(text) = len(text) == 64 and token(text, "0123456789abcdef", 64)
+
+fun encode_body(pair, states)
+    let lines = [HEADER, "left " + pair.left, "right " + pair.right]
+    for path in maps.keys_sorted(states)
+        let state = states[path]
+        let value = "d"
+        if state.kind == "file"
+            value = "f:" + str(state.size) + ":" + state.digest
+        append(lines, value + "\t" + record.escape_path(path))
+    return strings.join(lines, "\n") + "\n"
+
+fun state_field(field)
+    if field == "d"
+        return two_way_plan.directory()
+    let pieces = strings.split(field, ":")
+    if len(pieces) != 3 or pieces[0] != "f" or not valid_digest(pieces[2]) or not token(pieces[1], "0123456789", 9) or (len(pieces[1]) > 1 and pieces[1][0] == "0")
+        return none
+    return two_way_plan.regular(int(pieces[1]), pieces[2])
+
+fun valid_path(path)
+    if not record.valid_path(path) or len(path) > 4096 or strings.contains(path, chr(0))
+        return false
+    for part in strings.split(path, "/")
+        if scan.staging_name(part)
+            return false
+    return true
+
+fun decode_body(body, pair)
+    let bad = {states: {}, problem: ""}
+    let lines = strings.split(body, "\n")
+    if len(body) > 16777216 or len(lines) < 4 or lines[len(lines) - 1] != "" or lines[0] != HEADER or strings.contains(body, chr(13))
+        bad.problem = "invalid or unsupported two-way record header"
+        return bad
+    if not valid_identity(pair.left) or not valid_identity(pair.right) or lines[1] != "left " + pair.left or lines[2] != "right " + pair.right
+        bad.problem = "two-way record belongs to a different folder pair or order"
+        return bad
+    let states = {}
+    let previous = ""
+    let i = 3
+    while i < len(lines) - 1
+        let terms = strings.split(lines[i], "\t")
+        if len(terms) != 2
+            bad.problem = "invalid two-way record fields"
+            return bad
+        let state = state_field(terms[0])
+        let path = record.unescape_path(terms[1])
+        if state == none or path.problem != "" or not valid_path(path.path) or (previous != "" and not (previous < path.path))
+            bad.problem = "invalid, duplicate or unsorted two-way record path"
+            return bad
+        states[path.path] = state
+        previous = path.path
+        i = i + 1
+    return {states: states, problem: ""}
+
+# Keep terminal control characters out of preview and error output.
+fun show_path(path)
+    let out = ""
+    let i = 0
+    while i < len(path)
+        let character = path[i]
+        if ord(character) < 32 or ord(character) == 127
+            out = out + "<" + str(ord(character)) + ">"
+        else
+            out = out + character
+        i = i + 1
+    return out

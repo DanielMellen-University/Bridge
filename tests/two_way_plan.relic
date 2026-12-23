@@ -1,0 +1,67 @@
+use std/os
+use ../src/two_way_plan
+
+fun expect(label, got, want)
+    if got != want
+        eprint(label + ": got " + str(got) + ", wanted " + str(want))
+        os.exit(1)
+
+let missing = two_way_plan.absent()
+let dir = two_way_plan.directory()
+let a = two_way_plan.regular(3, "aaa")
+let b = two_way_plan.regular(3, "bbb")
+let c = two_way_plan.regular(3, "ccc")
+
+expect("old file unchanged", two_way_plan.decision(a, a, a), "keep")
+expect("same edit on both roots", two_way_plan.decision(a, b, b), "keep")
+expect("new file from left", two_way_plan.decision(missing, a, missing), "to-right")
+expect("new file from right", two_way_plan.decision(missing, missing, a), "to-left")
+expect("new empty folder from left", two_way_plan.decision(missing, dir, missing), "to-right")
+expect("one changed left", two_way_plan.decision(a, b, a), "to-right")
+expect("one changed right", two_way_plan.decision(a, a, b), "to-left")
+expect("simultaneous divergent edits", two_way_plan.decision(a, b, c), "conflict")
+expect("different first copies", two_way_plan.decision(missing, a, b), "conflict")
+expect("file versus folder", two_way_plan.decision(a, a, dir), "conflict")
+expect("different length", two_way_plan.same(a, two_way_plan.regular(4, "aaa")), false)
+expect("both roots deleted", two_way_plan.decision(a, missing, missing), "keep")
+expect("deletion from left", two_way_plan.decision(a, missing, a), "remove-right")
+expect("deletion from right", two_way_plan.decision(a, a, missing), "remove-left")
+expect("delete versus edit left", two_way_plan.decision(a, b, missing), "conflict")
+expect("delete versus edit right", two_way_plan.decision(a, missing, b), "conflict")
+expect("missing everywhere", two_way_plan.decision(missing, missing, missing), "keep")
+
+let actions = two_way_plan.actions({"gone": a, "obsolete": b},
+                                   {"z": a, "folder/a": b, "folder": dir},
+                                   {"z": b, "gone": a})
+expect("skip deletion already completed", len(actions), 4)
+expect("parent before child", actions[0].path, "folder")
+expect("child follows parent", actions[1].path, "folder/a")
+expect("record-only path is classified", actions[2].kind, "remove-right")
+expect("multiple new versions are conflict", actions[3].kind, "conflict")
+expect("carry planned destination state", actions[2].right.digest, "aaa")
+
+let folder_history = {"docs": dir, "docs/old": a}
+let right_only_new = two_way_plan.actions(folder_history, {}, {"docs": dir, "docs/old": a, "docs/new": b})
+let blocked = two_way_plan.subtree_conflicts(right_only_new)
+expect("folder removal conflicts with surviving new child", len(blocked), 1)
+expect("identify deleted folder", blocked[0].path, "docs")
+expect("identify conflicting child", blocked[0].child, "docs/new")
+let left_only_same = two_way_plan.actions(folder_history, {"docs": dir, "docs/old": a}, {})
+expect("folder removal allows unchanged descendants", len(two_way_plan.subtree_conflicts(left_only_same)), 0)
+
+let mixed = two_way_plan.actions(folder_history,
+    {"new": dir, "new/a": b, "always-conflict": a},
+    {"docs": dir, "docs/old": a, "always-conflict": b})
+let ordered = two_way_plan.ordered(mixed)
+expect("only applicable operations are ordered", len(ordered), 4)
+expect("make folder first", ordered[0].path, "new")
+expect("then copy child", ordered[1].path, "new/a")
+expect("remove child before folder", ordered[2].path, "docs/old")
+expect("finally remove empty folder", ordered[3].path, "docs")
+
+let descendants = two_way_plan.parents("one/two/three")
+expect("two ancestor components", len(descendants), 2)
+expect("no textual prefix alias", descendants[0], "one")
+expect("nearest ancestor included", descendants[1], "one/two")
+let independent = two_way_plan.actions({"dir": dir}, {}, {"dir": dir, "dir-other": b})
+expect("sibling prefix not treated as child", len(two_way_plan.subtree_conflicts(independent)), 0)

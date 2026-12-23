@@ -1,0 +1,104 @@
+# A path-level three-way merge. The baseline is the last state that
+use std/maps
+use std/strings
+# both roots verified. Default to conflict; never pick a side by time.
+fun absent() = {kind: "absent"}
+fun directory() = {kind: "dir"}
+fun regular(size, digest) = {kind: "file", size: size, digest: digest}
+
+fun same(a, b)
+    if a.kind != b.kind
+        return false
+    if a.kind == "file"
+        return a.size == b.size and a.digest == b.digest
+    return true
+
+fun decision(base, left, right)
+    if same(left, right)
+        return "keep"
+    if left.kind != "absent" and right.kind != "absent" and left.kind != right.kind
+        return "conflict"
+    if same(base, left) and right.kind == "absent"
+        return "remove-left"
+    if same(base, right) and left.kind == "absent"
+        return "remove-right"
+    if same(base, left) and right.kind != "absent"
+        return "to-left"
+    if same(base, right) and left.kind != "absent"
+        return "to-right"
+    return "conflict"
+
+fun at(states, path)
+    if path in states
+        return states[path]
+    return absent()
+
+# Include paths absent from both live trees so convergence can forget
+# an already-completed deletion. Sorted paths put parents before files.
+fun actions(baseline, left, right)
+    let seen = {}
+    for path in baseline
+        seen[path] = true
+    for path in left
+        seen[path] = true
+    for path in right
+        seen[path] = true
+    let out = []
+    for path in maps.keys_sorted(seen)
+        let before = at(baseline, path)
+        let l = at(left, path)
+        let r = at(right, path)
+        let kind = decision(before, l, r)
+        if kind != "keep"
+            append(out, {path: path, kind: kind, left: l, right: r})
+    return out
+
+fun candidate_deletion(action)
+    return action.kind == "remove-left" or action.kind == "remove-right"
+
+# Applying a removal of a directory would also erase newly created
+# descendants from the other side. A directory is only removable if
+# every planned change inside it is a removal in the same direction.
+fun parents(path)
+    let parts = strings.split(path, "/")
+    let paths = []
+    let prefix = ""
+    let i = 0
+    while i < len(parts) - 1
+        if prefix != ""
+            prefix = prefix + "/"
+        prefix = prefix + parts[i]
+        append(paths, prefix)
+        i = i + 1
+    return paths
+
+fun subtree_conflicts(actions)
+    let removals = {}
+    let blocked = {}
+    for a in actions
+        if candidate_deletion(a) and (a.left.kind == "dir" or a.right.kind == "dir")
+            removals[a.path] = a.kind
+    for a in actions
+        for path in parents(a.path)
+            if path in removals and path not in blocked and removals[path] != a.kind
+                blocked[path] = a.path
+    let out = []
+    for path in maps.keys_sorted(blocked)
+        append(out, {path: path, child: blocked[path]})
+    return out
+
+# Plan application copies parents before children and removes children
+# before parents. Conflicts must be rejected separately before applying.
+fun ordered(actions)
+    let out = []
+    let removals = []
+    for a in actions
+        if candidate_deletion(a)
+            append(removals, a)
+        else if a.kind != "conflict"
+            append(out, a)
+    let i = len(removals) - 1
+    while i >= 0
+        append(out, removals[i])
+        i = i - 1
+    return out

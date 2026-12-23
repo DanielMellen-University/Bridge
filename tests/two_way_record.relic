@@ -1,0 +1,26 @@
+use std/os
+use ../src/two_way_record
+use ../src/two_way_plan
+
+fun check(label, actual, expected)
+    if actual != expected
+        eprint(label + ": got " + str(actual) + ", wanted " + str(expected))
+        os.exit(1)
+
+let pair = {left: "1:99", right: "a:34"}
+let hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+let states = {"sub/a\tfile": two_way_plan.regular(8, hash), "sub": two_way_plan.directory()}
+let body = two_way_record.encode_body(pair, states)
+let decoded = two_way_record.decode_body(body, pair)
+check("recovered pair record", decoded.problem, "")
+check("recovered directory entry", decoded.states["sub"].kind, "dir")
+check("recovered file digest", decoded.states["sub/a\tfile"].digest, hash)
+check("swapped roots", two_way_record.decode_body(body, {left: pair.right, right: pair.left}).problem != "", true)
+check("other root", two_way_record.decode_body(body, {left: "1:42", right: pair.right}).problem != "", true)
+let header = two_way_record.encode_body(pair, {})
+check("duplicate path", two_way_record.decode_body(header + "d\ta\nd\ta\n", pair).problem != "", true)
+check("directory escape", two_way_record.decode_body(header + "d\t../a\n", pair).problem != "", true)
+check("reserved state path", two_way_record.decode_body(header + "d\t.Bridge/a\n", pair).problem != "", true)
+check("staging path", two_way_record.decode_body(header + "d\tsub/.bridge-stage-1234567890abcdef\n", pair).problem != "", true)
+check("legacy weak digest", two_way_record.decode_body(header + "f:8:12345678\ta\n", pair).problem != "", true)
+check("noncanonical size", two_way_record.decode_body(header + "f:08:" + hash + "\ta\n", pair).problem != "", true)

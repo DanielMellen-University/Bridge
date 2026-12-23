@@ -47,11 +47,11 @@ static void stop_at_phase(const char *phase, void *cookie) {
 }
 #endif
 
-int bridge_atomic_host_write(rl_ctx *cx, rl_value args, rl_value *out) {
-    const rl_list *list = arguments(args, 6);
+static int host_write(rl_ctx *cx, rl_value args, rl_value *out, int checked) {
+    const rl_list *list = arguments(args, checked ? 7 : 6);
     const char *root, *relative;
     const rl_str *bytes;
-    struct bridge_write_options options = {-1, 0, NULL, NULL, NULL, 0};
+    struct bridge_write_options options = {-1, 0, NULL, NULL, NULL, 0, NULL, 0};
     int result;
     const char *label;
     if (!list || !(root = path(list->items[0])) || !(relative = path(list->items[1])) ||
@@ -62,6 +62,17 @@ int bridge_atomic_host_write(rl_ctx *cx, rl_value args, rl_value *out) {
     bytes = (const rl_str *)list->items[2].u.o;
     options.mode = (int)list->items[3].u.i;
     options.fresh = list->items[4].u.b;
+    if (checked) {
+        options.owner_private = list->items[5].u.b;
+        rl_value before = list->items[6];
+        if (!options.fresh && before.k == RL_STR) {
+            const rl_str *expected = (const rl_str *)before.u.o;
+            options.expected = expected->data;
+            options.expected_length = expected->len;
+        } else if (!options.fresh || before.k != RL_NONE) {
+            return rl_fail(cx, "checked write needs prior bytes for updates or none for new paths");
+        }
+    }
 #if defined(BRIDGE_TEST_ATOMIC_ABORT)
     int is_record = list->items[5].u.b;
     options.checkpoint = stop_at_phase;
@@ -71,10 +82,19 @@ int bridge_atomic_host_write(rl_ctx *cx, rl_value args, rl_value *out) {
     result = bridge_atomic_write(root, relative, bytes->data, bytes->len, &options);
     if (result == BRIDGE_WRITE_OK) label = "ok";
     else if (result == BRIDGE_WRITE_DURABILITY_UNKNOWN) label = "published-uncertain";
+    else if (result == BRIDGE_WRITE_CHANGED) label = "changed";
     else if (result == BRIDGE_WRITE_METADATA) label = "unsupported-metadata";
     else return rl_fail(cx, "cannot safely publish destination bytes");
     *out = rl_str_new(label, strlen(label));
     return RL_OK;
+}
+
+int bridge_atomic_host_write(rl_ctx *cx, rl_value args, rl_value *out) {
+    return host_write(cx, args, out, 0);
+}
+
+int bridge_atomic_host_checked_write(rl_ctx *cx, rl_value args, rl_value *out) {
+    return host_write(cx, args, out, 1);
 }
 
 int bridge_atomic_host_kind(rl_ctx *cx, rl_value args, rl_value *out) {

@@ -1,0 +1,291 @@
+# Explicit local bidirectional sync; default one-way behavior is untouched.
+use std/strings
+use std/maps
+use atomic
+use record
+use journal
+use two_way_io
+use two_way_plan
+use two_way_scan
+use two_way_record
+use two_way_state
+
+fun inspect(root, rules)
+    let snapshot = two_way_scan.capture(root, rules)
+    if snapshot.problem != ""
+        fail(snapshot.problem)
+    return snapshot
+
+fun parent(path)
+    let parts = strings.split(path, "/")
+    return strings.join(slice(parts, 0, len(parts) - 1), "/")
+
+fun path_problem(a, left_root, right_root, left, right)
+    if a.kind == "conflict"
+        return "both sides differ from the baseline, or the path types conflict"
+    if two_way_plan.candidate_deletion(a)
+        let destination = right
+        let expected = a.right
+        if a.kind == "remove-left"
+            destination = left
+            expected = a.left
+        if expected.kind == "dir" and a.path in destination.excluded_parents
+            return "folder still contains excluded or interrupted staging paths"
+        return ""
+    let root = right_root
+    let destination = right
+    let expected = a.right
+    if a.kind == "to-left"
+        root = left_root
+        destination = left
+        expected = a.left
+    if expected.kind == "absent"
+        let prefix = parent(a.path)
+        # A new ancestor is checked as its own earlier action. An
+        # existing ancestor must not resolve an excluded/case alias.
+        if prefix == "" or prefix in destination.states
+            if atomic.kind(root, a.path) != "missing"
+                return "the new destination is occupied or cannot be inspected safely"
+    return ""
+
+fun usable_baseline(states, rules)
+    let usable = {}
+    for path in states
+        if not two_way_scan.excluded(rules, path)
+            usable[path] = states[path]
+    return usable
+
+fun legacy_entries(root)
+    let dir = atomic.kind(root, ".bridge")
+    if dir == "missing"
+        return {}
+    let kind = atomic.kind(root, ".bridge/last-sync.txt")
+    if kind == "missing"
+        return {}
+    if dir != "dir" or kind != "file"
+        fail("existing one-way record is not a regular file")
+    let decoded = record.decode(two_way_io.read(root, ".bridge/last-sync.txt"))
+    if decoded.problem != ""
+        fail("existing one-way record is damaged; cannot adopt its history")
+    return decoded.entries
+
+fun destination_order(left)
+    let status = journal.status(left)
+    if status == "unsafe"
+        fail("left folder has unsafe Bridge metadata")
+    if status == "private" and atomic.kind(left, two_way_state.BASELINE) != "missing"
+        fail("left folder already holds a two-way record; use the original folder order")
+
+fun prepare(left_root, right_root, rules)
+    let pair = two_way_io.pair(left_root, right_root)
+    destination_order(left_root)
+    let baseline = two_way_state.load(right_root, pair)
+    let left = inspect(left_root, rules)
+    let right = inspect(right_root, rules)
+    let known = usable_baseline(baseline.states, rules)
+    let actions = two_way_plan.actions(known, left.states, right.states)
+    if len(actions) > 4096
+        fail("two-way plan exceeds the bounded operation journal; narrow the selection with ignore rules")
+    let legacy = {}
+    if baseline.status == "missing"
+        legacy = legacy_entries(right_root)
+    let conflicts = []
+    for a in actions
+        let problem = path_problem(a, left_root, right_root, left, right)
+        # Legacy fingerprints weren't used to make destructive choices.
+        # Require an agreed live state before migrating a tracked path.
+        if problem == "" and a.path in legacy
+            problem = "previous one-way history is ambiguous; reconcile this path before two-way sync"
+        if problem != ""
+            append(conflicts, {path: a.path, problem: problem})
+    for issue in two_way_plan.subtree_conflicts(actions)
+        append(conflicts, {path: issue.path, problem: "directory removal conflicts with " + two_way_record.show_path(issue.child)})
+    return {pair: pair, baseline: baseline, left: left, right: right, actions: actions, conflicts: conflicts}
+
+fun describe(a)
+    let direction = a.kind
+    if direction == "to-left"
+        direction = "right -> left"
+    else if direction == "to-right"
+        direction = "left -> right"
+    else if direction == "remove-left"
+        direction = "remove from left"
+    else if direction == "remove-right"
+        direction = "remove from right"
+    return direction + ": " + two_way_record.show_path(a.path)
+
+fun show(plan)
+    if plan.baseline.status == "missing"
+        print("first two-way sync: no shared baseline; previously unknown files are not deletions")
+    for a in plan.actions
+        print(describe(a))
+    for issue in plan.conflicts
+        eprint("bridge: conflict at " + two_way_record.show_path(issue.path) + ": " + issue.problem)
+
+fun live_kind(root, path)
+    let prefix = ""
+    let parts = strings.split(path, "/")
+    let i = 0
+    while i < len(parts)
+        if prefix != ""
+            prefix = prefix + "/"
+        prefix = prefix + parts[i]
+        let kind = atomic.kind(root, prefix)
+        if kind == "missing" or kind == "unsafe" or i == len(parts) - 1
+            return kind
+        if kind != "dir"
+            return "unsafe"
+        i = i + 1
+    return "unsafe"
+
+fun verify_path(root, path, expected)
+    let kind = live_kind(root, path)
+    if expected.kind == "absent" and kind == "missing"
+        return none
+    if expected.kind == "dir" and kind == "dir"
+        return none
+    if expected.kind == "file" and kind == "file"
+        let bytes = two_way_io.read(root, path)
+        if two_way_plan.same(expected, two_way_plan.regular(two_way_io.size(bytes), two_way_io.digest(bytes)))
+            return bytes
+    fail("a path changed since planning")
+
+fun ensure_pair(left, right, expected)
+    let actual = two_way_io.pair(left, right)
+    if actual.left != expected.left or actual.right != expected.right
+        fail("the selected folder pair changed during sync")
+
+fun projected(proposal)
+    let out = {}
+    for path in proposal.left.states
+        out[path] = proposal.left.states[path]
+    for path in proposal.right.states
+        if path not in out
+            out[path] = proposal.right.states[path]
+    for a in proposal.actions
+        if a.kind == "to-left"
+            out[a.path] = a.right
+        else if a.kind == "to-right"
+            out[a.path] = a.left
+        else if two_way_plan.candidate_deletion(a)
+            out[a.path] = two_way_plan.absent()
+    return out
+
+fun completed_state(left, right, rules, proposal)
+    ensure_pair(left, right, proposal.pair)
+    let l = inspect(left, rules)
+    let r = inspect(right, rules)
+    let expected = projected(proposal)
+    for path in expected
+        if not two_way_plan.same(expected[path], two_way_plan.at(l.states, path)) or not two_way_plan.same(expected[path], two_way_plan.at(r.states, path))
+            fail("two-way verification found changed or nonconverged contents at " + two_way_record.show_path(path))
+    for path in l.states
+        if path not in expected
+            fail("new path appeared during verification: " + two_way_record.show_path(path))
+    for path in r.states
+        if path not in expected
+            fail("new path appeared during verification: " + two_way_record.show_path(path))
+    for path in proposal.baseline.states
+        if two_way_scan.excluded(rules, path)
+            l.states[path] = proposal.baseline.states[path]
+    return l.states
+
+fun apply_action(left, right, a)
+    let source = left
+    let destination = right
+    let from = a.left
+    let into = a.right
+    if a.kind == "to-left" or a.kind == "remove-left"
+        source = right
+        destination = left
+        from = a.right
+        into = a.left
+    let bytes = verify_path(source, a.path, from)
+    let before = verify_path(destination, a.path, into)
+    if two_way_plan.candidate_deletion(a)
+        let result = two_way_io.remove(destination, a.path, before)
+        if result != "ok"
+            fail("deletion returned " + result)
+        return
+    if from.kind == "dir"
+        atomic.mkdir(destination, a.path)
+        return
+    let status = two_way_io.write(destination, a.path, bytes, before)
+    if status != "ok"
+        fail("file publication returned " + status)
+
+fun log_result(left, right, outcome, completed)
+    let problem = journal.append_entry(left, right, false, outcome, completed, true)
+    if problem != "" and len(completed) > 0
+        eprint("bridge: completed changes may be missing from the private operation log: " + problem)
+
+# Reject a plan that could not fit its private journal before any
+# metadata or payload is written. This is deliberately conservative.
+fun check_journal_budget(left, right, actions)
+    if len(actions) > 4096
+        fail("two-way plan exceeds the bounded operation journal; nothing was changed")
+    let bound = 256 + len(journal.escape(left)) + len(journal.escape(right))
+    for a in actions
+        bound = bound + 24 + len(journal.escape(a.path))
+        if bound > 262144
+            fail("two-way plan metadata exceeds the bounded operation journal; nothing was changed")
+
+fun apply_proposal(left, right, rules, proposal)
+    check_journal_budget(left, right, proposal.actions)
+    two_way_io.prepare(right)
+    let completed = []
+    for a in two_way_plan.ordered(proposal.actions)
+        try
+            ensure_pair(left, right, proposal.pair)
+            apply_action(left, right, a)
+            append(completed, {kind: a.kind, path: a.path})
+        catch e
+            log_result(left, right, "incomplete", completed)
+            fail("after " + str(len(completed)) + " completed changes, could not apply " + two_way_record.show_path(a.path) + ": " + e.message + "; previous baseline kept")
+    let text = ""
+    try
+        let states = completed_state(left, right, rules, proposal)
+        text = two_way_state.encoded(proposal.pair, states)
+    catch e
+        log_result(left, right, "verify-error", completed)
+        fail(e.message + "; previous baseline kept")
+    let result = ""
+    try
+        result = two_way_state.publish(right, text, proposal.baseline.text)
+    catch e
+        log_result(left, right, "baseline-error", completed)
+        fail("all actions finished but the last sync could not be recorded")
+    if result == "published-uncertain"
+        log_result(left, right, "baseline-uncertain", completed)
+        fail("baseline publication could not confirm durability; recheck both folders before resuming")
+    if result != "ok"
+        log_result(left, right, "baseline-error", completed)
+        fail("all actions finished but recording the last sync returned " + result)
+    let issue = journal.append_entry(left, right, false, "complete", completed, true)
+    if issue != ""
+        fail("verified sync completed, but the private journal could not be confirmed: " + issue)
+    print(str(len(completed)) + " two-way changes completed and verified")
+    return 0
+
+fun run(left, right, rules, preview, allow_delete)
+    try
+        let proposal = prepare(left, right, rules)
+        show(proposal)
+        if len(proposal.conflicts) > 0
+            eprint("bridge: two-way sync stopped; nothing was changed")
+            return 1
+        let needs_delete = false
+        for a in proposal.actions
+            if two_way_plan.candidate_deletion(a)
+                needs_delete = true
+        if needs_delete and not allow_delete
+            print("recorded deletions require --delete; nothing was changed")
+            if not preview
+                return 1
+        if preview
+            print("preview: " + str(len(proposal.actions)) + " two-way changes; nothing was written")
+            return 0
+        return apply_proposal(left, right, rules, proposal)
+    catch e
+        eprint("bridge: two-way sync stopped: " + e.message)
+        return 3

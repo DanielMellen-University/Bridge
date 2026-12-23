@@ -1,0 +1,50 @@
+# Stored inside the existing owner-private directory. The one-way
+# last-sync record stays separate and readable by older Bridge versions.
+use std/strings
+use atomic
+use journal
+use permissions
+use record
+use two_way_io
+use two_way_record
+
+let BASELINE = ".bridge/log/two-way-last-sync.txt"
+
+fun load(root, pair)
+    let missing = {status: "missing", states: {}, text: none}
+    let status = journal.status(root)
+    if status == "missing"
+        return missing
+    if status != "private"
+        fail("two-way metadata directory is not private or safe")
+    let kind = atomic.kind(root, BASELINE)
+    if kind == "missing"
+        return missing
+    if kind != "file"
+        fail("two-way record path is not a regular file")
+    let text = two_way_io.read(root, BASELINE, true)
+    if two_way_io.size(text) > 16777216 or len(text) < 72 or not strings.ends_with(text, "\n")
+        fail("two-way record is truncated or exceeds the supported size")
+    let end = len(text) - 72
+    let body = slice(text, 0, end)
+    let seal = slice(text, end, len(text))
+    if seal != "sha256 " + two_way_io.digest(body) + "\n"
+        fail("two-way record checksum does not match")
+    let decoded = two_way_record.decode_body(body, pair)
+    if decoded.problem != ""
+        fail(decoded.problem)
+    return {status: "ok", states: decoded.states, text: text}
+
+fun encoded(pair, states)
+    let body = two_way_record.encode_body(pair, states)
+    if two_way_io.size(body) > 16777144
+        fail("two-way record exceeds the supported size")
+    return body + "sha256 " + two_way_io.digest(body) + "\n"
+
+fun publish(root, text, before)
+    if text == before
+        return "ok"
+    let mode = -1
+    if permissions.supported()
+        mode = 384
+    return two_way_io.write(root, BASELINE, text, before, true, mode)

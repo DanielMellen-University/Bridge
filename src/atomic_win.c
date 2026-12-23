@@ -8,6 +8,8 @@
 #include "atomic_path.h"
 #include "atomic_write.h"
 #include "log_local.h"
+#include "two_way_native.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
@@ -119,6 +121,53 @@ done:
     free(wide_rel);
     free(wide_root);
     if (result != 0) drop_target(target);
+    return result;
+}
+
+static int same_directory(const BY_HANDLE_FILE_INFORMATION *a, const BY_HANDLE_FILE_INFORMATION *b) {
+    return a->dwVolumeSerialNumber == b->dwVolumeSerialNumber &&
+           a->nFileIndexHigh == b->nFileIndexHigh && a->nFileIndexLow == b->nFileIndexLow;
+}
+
+static int includes_directory(const struct bridge_win_target *dir, const BY_HANDLE_FILE_INFORMATION *needle) {
+    for (size_t i = 0; i < dir->count; ++i) {
+        BY_HANDLE_FILE_INFORMATION here;
+        if (!GetFileInformationByHandle(dir->guard[i], &here)) return -1;
+        if (same_directory(&here, needle)) return 1;
+    }
+    /* prepare_target guards each named ancestor. A drive root has no
+     * component of its own and must also participate in overlap checks. */
+    wchar_t drive[] = {dir->path[0], L':', L'\\', L'\0'};
+    HANDLE top = lock_directory(drive);
+    BY_HANDLE_FILE_INFORMATION info;
+    if (failed(top)) return -1;
+    int result = GetFileInformationByHandle(top, &info) ? same_directory(&info, needle) : -1;
+    CloseHandle(top);
+    return result;
+}
+
+int bridge_tw_pair(const char *left, const char *right, struct bridge_root_pair *out) {
+    struct bridge_win_target l, r;
+    BY_HANDLE_FILE_INFORMATION a, b;
+    int result = -1;
+    if (prepare_target(left, ".bridge-root-probe", &l) != 0) return -1;
+    if (prepare_target(right, ".bridge-root-probe", &r) != 0) {
+        drop_target(&l);
+        return -1;
+    }
+    if (l.count && r.count &&
+        GetFileInformationByHandle(l.guard[l.count - 1], &a) &&
+        GetFileInformationByHandle(r.guard[r.count - 1], &b) &&
+        includes_directory(&l, &b) == 0 && includes_directory(&r, &a) == 0) {
+        int ln = snprintf(out->left, sizeof out->left, "%lx:%lx:%lx", (unsigned long)a.dwVolumeSerialNumber,
+                          (unsigned long)a.nFileIndexHigh, (unsigned long)a.nFileIndexLow);
+        int rn = snprintf(out->right, sizeof out->right, "%lx:%lx:%lx", (unsigned long)b.dwVolumeSerialNumber,
+                          (unsigned long)b.nFileIndexHigh, (unsigned long)b.nFileIndexLow);
+        if (ln > 0 && (size_t)ln < sizeof out->left && rn > 0 && (size_t)rn < sizeof out->right)
+            result = 0;
+    }
+    drop_target(&l);
+    drop_target(&r);
     return result;
 }
 
@@ -304,6 +353,90 @@ static int owner_only_handle(HANDLE handle, PSID user, int require_protection, i
     return okay;
 }
 
+int bridge_tw_list(const char *root, const char *relative, bridge_tw_name visit, void *context) {
+    struct bridge_win_target target;
+    WIN32_FIND_DATAW entry;
+    static const char probe[] = ".bridge-root-probe";
+    size_t n = strlen(relative);
+    char *path = NULL;
+    wchar_t *glob;
+    HANDLE scan;
+    int result = -1;
+    if (n > 4096 || (n && !bridge_atomic_relative(relative, 1))) return -1;
+    path = malloc(n + sizeof probe + 1);
+    if (!path) return -1;
+    if (n) {
+        memcpy(path, relative, n);
+        path[n++] = '/';
+    }
+    memcpy(path + n, probe, sizeof probe);
+    int ready = prepare_target(root, path, &target);
+    free(path);
+    if (ready != 0) return -1;
+    glob = join(target.parent, L"*");
+    if (!glob) {
+        drop_target(&target);
+        return -1;
+    }
+    scan = FindFirstFileW(glob, &entry);
+    const DWORD reason = GetLastError();
+    free(glob);
+    if (failed(scan)) {
+        result = reason == ERROR_FILE_NOT_FOUND ? 0 : -1;
+    } else {
+        for (size_t i = 0; i < 131072; ++i) {
+            if (wcscmp(entry.cFileName, L".") && wcscmp(entry.cFileName, L"..")) {
+                char utf8[1024];
+                if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, entry.cFileName, -1,
+                                        utf8, sizeof utf8, NULL, NULL) || visit(utf8, context) != 0)
+                    break;
+            }
+            if (!FindNextFileW(scan, &entry)) {
+                result = GetLastError() == ERROR_NO_MORE_FILES ? 0 : -1;
+                break;
+            }
+        }
+        if (!FindClose(scan)) result = -1;
+    }
+    drop_target(&target);
+    return result;
+}
+
+int bridge_tw_read(const char *root, const char *relative, int private_file,
+                   char **out, size_t *size) {
+    struct bridge_win_target target;
+    HANDLE file;
+    BY_HANDLE_FILE_INFORMATION before, after;
+    struct owner_only policy = {0};
+    char *buffer = NULL;
+    int result = -1;
+    if (prepare_target(root, relative, &target) != 0) return -1;
+    file = CreateFileW(target.path, GENERIC_READ | FILE_READ_ATTRIBUTES | READ_CONTROL,
+                       FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (failed(file) || !ordinary(file, &before) ||
+        (private_file && (!private_policy(&policy, 0, 0) ||
+             !owner_only_handle(file, policy.user->User.Sid, 0, 0, 1)))) goto done;
+    const uint64_t length = ((uint64_t)before.nFileSizeHigh << 32) | before.nFileSizeLow;
+    if (length > BRIDGE_TW_FILE_LIMIT || !(buffer = malloc(length ? (size_t)length : 1))) goto done;
+    for (size_t at = 0; at < length;) {
+        DWORD n, want = (DWORD)(length - at > 65536 ? 65536 : length - at);
+        if (!ReadFile(file, buffer + at, want, &n, NULL) || !n) goto done;
+        at += n;
+    }
+    if (!ordinary(file, &after) || !same_object(&before, &after)) goto done;
+    *out = buffer;
+    *size = (size_t)length;
+    buffer = NULL;
+    result = 0;
+done:
+    free(buffer);
+    free(policy.acl);
+    free(policy.user);
+    if (!failed(file)) CloseHandle(file);
+    drop_target(&target);
+    return result;
+}
+
 #if defined(BRIDGE_TEST_LOG_OWNER_CHECK)
 /* Synthetic ACL descriptor fixture; never present in the shipped CLI. */
 int bridge_test_log_owner_policy(PSECURITY_DESCRIPTOR descriptor, PSID user) {
@@ -363,6 +496,55 @@ static int ordinary_stored_metadata(HANDLE file, DWORD attrs) {
            memcmp(stream->StreamName, L"::$DATA", stream->StreamNameLength) == 0;
 }
 
+static int matches_bytes(HANDLE file, const BY_HANDLE_FILE_INFORMATION *info,
+                         const char *expected, size_t length) {
+    const uint64_t bytes = ((uint64_t)info->nFileSizeHigh << 32) | info->nFileSizeLow;
+    LARGE_INTEGER start = {0};
+    if (bytes != length || !SetFilePointerEx(file, start, NULL, FILE_BEGIN)) return 0;
+    unsigned char scratch[16384];
+    for (size_t at = 0; at < length;) {
+        const DWORD want = (DWORD)(length - at > sizeof scratch ? sizeof scratch : length - at);
+        DWORD count;
+        if (!ReadFile(file, scratch, want, &count, NULL) || !count ||
+            memcmp(scratch, expected + at, count) != 0) return 0;
+        at += count;
+    }
+    return 1;
+}
+
+int bridge_tw_remove(const char *root, const char *relative, const char *expected, size_t length) {
+    struct bridge_win_target target;
+    HANDLE object;
+    BY_HANDLE_FILE_INFORMATION info;
+    int result = BRIDGE_WRITE_ERROR;
+    const int folder = expected == NULL;
+    const DWORD flags = FILE_FLAG_OPEN_REPARSE_POINT | (folder ? FILE_FLAG_BACKUP_SEMANTICS : 0);
+    if (prepare_target(root, relative, &target) != 0) return result;
+    /* The ordinary object must grant DELETE through its native ACL.
+     * Its owner can legitimately be an administrator group; only the
+     * separate private baseline and log require the token user's SID.
+     * No writers or competing rename/delete handles are shared. */
+    object = CreateFileW(target.path, GENERIC_READ | DELETE | READ_CONTROL | FILE_READ_ATTRIBUTES,
+                         FILE_SHARE_READ, NULL, OPEN_EXISTING, flags, NULL);
+    if (failed(object) || !GetFileInformationByHandle(object, &info) ||
+        GetFileType(object) != FILE_TYPE_DISK || (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) ||
+        (folder ? !(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) : !ordinary(object, &info))) goto done;
+    if (!folder && !matches_bytes(object, &info, expected, length)) {
+        result = BRIDGE_WRITE_CHANGED;
+        goto done;
+    }
+    if (!ordinary_stored_metadata(object, info.dwFileAttributes & ~FILE_ATTRIBUTE_DIRECTORY)) goto done;
+    FILE_DISPOSITION_INFO disposition;
+    disposition.DeleteFile = TRUE;
+    if (SetFileInformationByHandle(object, FileDispositionInfo, &disposition, sizeof disposition))
+        result = BRIDGE_WRITE_OK;
+done:
+    if (!failed(object) && !CloseHandle(object) && result == BRIDGE_WRITE_OK)
+        result = BRIDGE_WRITE_DURABILITY_UNKNOWN;
+    drop_target(&target);
+    return result;
+}
+
 static void checkpoint(const struct bridge_write_options *opts, const char *phase) {
     if (opts->checkpoint) opts->checkpoint(phase, opts->cookie);
 }
@@ -390,13 +572,17 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
     struct owner_only policy = {0};
     int result = BRIDGE_WRITE_ERROR;
     size_t at = 0;
-    if (opts->owner_private && !opts->fresh) return BRIDGE_WRITE_METADATA;
+    if (opts->owner_private && !opts->fresh && !opts->expected) return BRIDGE_WRITE_METADATA;
     if (opts->mode != -1 || prepare_target(root, relative, &target) != 0) return -1;
     if (!opts->fresh) {
         old = CreateFileW(target.path, GENERIC_READ | GENERIC_WRITE | FILE_READ_ATTRIBUTES | READ_CONTROL,
                           FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
                           FILE_FLAG_OPEN_REPARSE_POINT, NULL);
         if (failed(old) || !ordinary(old, &prior)) goto done;
+        if (opts->expected && !matches_bytes(old, &prior, opts->expected, opts->expected_length)) {
+            result = BRIDGE_WRITE_CHANGED;
+            goto done;
+        }
         if (!ordinary_stored_metadata(old, prior.dwFileAttributes)) {
             result = BRIDGE_WRITE_METADATA;
             goto done;
@@ -406,6 +592,11 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
         if (attrs != INVALID_FILE_ATTRIBUTES || reason != ERROR_FILE_NOT_FOUND) goto done;
     }
     if (!private_policy(&policy, 0, opts->owner_private)) goto done;
+    if (opts->owner_private && !opts->fresh &&
+        !owner_only_handle(old, policy.user->User.Sid, 1, 0, 1)) {
+        result = BRIDGE_WRITE_METADATA;
+        goto done;
+    }
     file = create_sibling(target.parent, GENERIC_WRITE | DELETE | FILE_READ_ATTRIBUTES | READ_CONTROL | WRITE_DAC,
                           &policy.attributes);
     if (failed(file) || !ordinary(file, &current) ||
@@ -437,7 +628,7 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
     if ((!opts->fresh && !SetFileTime(file, &prior.ftCreationTime, NULL, NULL)) ||
         (!opts->owner_private && !apply_final_security(opts->fresh ? reference : old, file)) ||
         (opts->owner_private && (!owner_only_handle(file, policy.user->User.Sid, 1, 0, 1) ||
-                                 !same_security(reference, file))) || !FlushFileBuffers(file)) {
+                                 !same_security(opts->fresh ? reference : old, file))) || !FlushFileBuffers(file)) {
         result = BRIDGE_WRITE_METADATA;
         goto done;
     }
@@ -448,7 +639,10 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
                                     NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
         int unchanged = !failed(latest) && ordinary(latest, &current) && same_object(&prior, &current);
         if (!failed(latest)) CloseHandle(latest);
-        if (!unchanged) goto done;
+        if (!unchanged || (opts->expected && !matches_bytes(old, &current, opts->expected, opts->expected_length))) {
+            if (opts->expected) result = BRIDGE_WRITE_CHANGED;
+            goto done;
+        }
         CloseHandle(old);
         old = INVALID_HANDLE_VALUE;
     }

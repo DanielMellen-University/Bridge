@@ -47,15 +47,20 @@ int bridge_log_record_ok(const char *bytes, size_t size) {
     if (!next(&l, &at, end) || !consume(&l, "time ") || !bridge_log_time_ok(l.text, l.size)) return 0;
     if (!next(&l, &at, end) || !consume(&l, "source ") || !bridge_log_safe_field(l.text, l.size)) return 0;
     if (!next(&l, &at, end) || !consume(&l, "destination ") || !bridge_log_safe_field(l.text, l.size)) return 0;
-    if (!next(&l, &at, end) || !(matches(l, "mode content") || matches(l, "mode permissions"))) return 0;
+    if (!next(&l, &at, end)) return 0;
+    int two_way = matches(l, "mode two-way");
+    if (!(two_way || matches(l, "mode content") || matches(l, "mode permissions"))) return 0;
     if (!next(&l, &at, end) || !(matches(l, "outcome complete") || matches(l, "outcome incomplete") ||
           matches(l, "outcome verify-error") || matches(l, "outcome baseline-error") ||
           matches(l, "outcome baseline-uncertain"))) return 0;
     while (next(&l, &at, end)) {
         if (consume(&l, "end ")) return at == end && counted(l, count);
         if (!consume(&l, "change ") || ++count > BRIDGE_LOG_ACTION_LIMIT) return 0;
-        if (!consume(&l, "copy ") && !consume(&l, "update ") && !consume(&l, "mkdir ") &&
-            !consume(&l, "chmod ") && !consume(&l, "create-root ")) return 0;
+        if (two_way) {
+            if (!consume(&l, "to-left ") && !consume(&l, "to-right ") &&
+                !consume(&l, "remove-left ") && !consume(&l, "remove-right ")) return 0;
+        } else if (!consume(&l, "copy ") && !consume(&l, "update ") && !consume(&l, "mkdir ") &&
+                   !consume(&l, "chmod ") && !consume(&l, "create-root ")) return 0;
         if (!bridge_log_safe_field(l.text, l.size)) return 0;
     }
     return 0;

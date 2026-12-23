@@ -1,5 +1,6 @@
 #include "atomic_write.h"
 #include "log_local.h"
+#include "two_way_native.h"
 
 /* Unsupported filesystems/platforms must not silently truncate live files. */
 int bridge_atomic_write(const char *root, const char *relative, const char *bytes,
@@ -29,4 +30,25 @@ int bridge_log_find(const char *root, struct bridge_log_selection *view) {
 int bridge_log_read(const char *root, const char *entry, char *out, size_t limit, size_t *size) {
     (void)root; (void)entry; (void)out; (void)limit; (void)size;
     return -1;
+}
+
+int bridge_tw_pair(const char *left, const char *right, struct bridge_root_pair *out) {
+    (void)left; (void)right; (void)out;
+    return -1;
+}
+
+int bridge_tw_read(const char *root, const char *path, int private_file,
+                   char **out, size_t *size) {
+    (void)root; (void)path; (void)private_file; (void)out; (void)size;
+    return -1;
+}
+
+int bridge_tw_list(const char *root, const char *path, bridge_tw_name visit, void *context) {
+    (void)root; (void)path; (void)visit; (void)context;
+    return -1;
+}
+
+int bridge_tw_remove(const char *root, const char *path, const char *expected, size_t length) {
+    (void)root; (void)path; (void)expected; (void)length;
+    return BRIDGE_WRITE_ERROR;
 }

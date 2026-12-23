@@ -288,3 +288,47 @@ bridge scan -- -left -right
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+### Two-way sync
+
+Two-way sync is opt-in. Both folders must already exist, must not overlap or
+use linked paths, and must be supplied in the same order each time.
+
+```sh
+bridge sync --two-way --preview left right
+bridge sync --two-way left right
+bridge sync --two-way --delete --preview left right
+bridge sync --two-way --delete left right
+bridge log right
+```
+
+The first run copies new paths in either direction without guessing which of
+two different existing versions should win. On later runs, Bridge copies a
+change to the side that still matches their last successful sync. If both
+sides changed differently, Bridge reports the conflict and changes neither.
+Resolve the differences yourself and preview again. A previous one-way record
+is not enough to decide a conflict or deletion: reconcile any differing paths
+that record tracked before adopting the two-way baseline.
+
+Only `--delete` propagates recorded deletions. That removes verified unchanged
+files or empty folders from the other side, **without a trash or undo step in
+this version**. Preview first and keep a backup if needed. The command refuses
+deletions against edited or excluded paths, refuses nonempty directory
+removals, and leaves the plan unapplied if deletion permission was omitted.
+Ignore patterns apply to both roots. Two-way sync is content-only:
+`--permissions` remains available for one-way sync and scan.
+
+The pair-bound last-success record and directional operation entries live
+under the right folder's private `.bridge/log/`. The default one-way sync
+still uses its previous record. Preview does not create metadata. New copies
+use atomic staging and prior bytes are checked before replacing existing
+files. A failed or interrupted operation may have completed some individual
+actions; Bridge advances the baseline only after it verifies both trees.
+Do not run overlapping sync processes or edit the roots while Bridge applies
+a plan. A blocked restoration can retain the displaced object in a private
+`.bridge-stage-*` folder for manual recovery instead of discarding it.
+
+Two-way sync uses the Windows system digest provider or OpenSSL's Crypto
+library on supported POSIX builds. Without a provider, one-way sync remains
+available and two-way sync fails closed. Each file snapshot is limited to
+64 MiB, and path count, depth, record size, and journal actions are bounded.

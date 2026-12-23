@@ -8,6 +8,8 @@
 #include "atomic_write.h"
 #include "atomic_stage.h"
 #include "log_local.h"
+#include "two_way_native.h"
+#include <inttypes.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -45,6 +47,49 @@ static int open_root(const char *root) {
     start = open(root[0] == '/' ? "/" : ".", dir_flags);
     result = start < 0 ? -1 : descend(start, copy);
     free(copy);
+    return result;
+}
+
+static int same_directory(const struct stat *a, const struct stat *b) {
+    return a->st_dev == b->st_dev && a->st_ino == b->st_ino;
+}
+
+static int includes_directory(int fd, const struct stat *needle) {
+    int current = dup(fd);
+    for (unsigned depth = 0; depth < 1024 && current >= 0; ++depth) {
+        struct stat here, above;
+        if (fstat(current, &here) != 0) break;
+        if (same_directory(&here, needle)) {
+            close(current);
+            return 1;
+        }
+        int parent = openat(current, "..", dir_flags);
+        close(current);
+        current = parent;
+        if (current < 0 || fstat(current, &above) != 0) break;
+        if (same_directory(&here, &above)) {
+            close(current);
+            return 0;
+        }
+    }
+    if (current >= 0) close(current);
+    return -1;
+}
+
+int bridge_tw_pair(const char *left, const char *right, struct bridge_root_pair *out) {
+    int l = open_root(left), r = open_root(right), result = -1;
+    struct stat a, b;
+    if (l >= 0 && r >= 0 && fstat(l, &a) == 0 && fstat(r, &b) == 0 &&
+        includes_directory(l, &b) == 0 && includes_directory(r, &a) == 0) {
+        int ln = snprintf(out->left, sizeof out->left, "%" PRIxMAX ":%" PRIxMAX,
+                          (uintmax_t)a.st_dev, (uintmax_t)a.st_ino);
+        int rn = snprintf(out->right, sizeof out->right, "%" PRIxMAX ":%" PRIxMAX,
+                          (uintmax_t)b.st_dev, (uintmax_t)b.st_ino);
+        if (ln > 0 && (size_t)ln < sizeof out->left && rn > 0 && (size_t)rn < sizeof out->right)
+            result = 0;
+    }
+    if (l >= 0) close(l);
+    if (r >= 0) close(r);
     return result;
 }
 
@@ -101,11 +146,25 @@ static int plain_file(const struct stat *st) {
     return S_ISREG(st->st_mode) && st->st_nlink == 1 && (st->st_mode & 07000) == 0;
 }
 
+static int same_times(const struct stat *first, const struct stat *second) {
+#if defined(__APPLE__)
+    return first->st_ctimespec.tv_sec == second->st_ctimespec.tv_sec &&
+           first->st_ctimespec.tv_nsec == second->st_ctimespec.tv_nsec &&
+           first->st_mtimespec.tv_sec == second->st_mtimespec.tv_sec &&
+           first->st_mtimespec.tv_nsec == second->st_mtimespec.tv_nsec;
+#else
+    return first->st_ctim.tv_sec == second->st_ctim.tv_sec &&
+           first->st_ctim.tv_nsec == second->st_ctim.tv_nsec &&
+           first->st_mtim.tv_sec == second->st_mtim.tv_sec &&
+           first->st_mtim.tv_nsec == second->st_mtim.tv_nsec;
+#endif
+}
+
 static int same_file(const struct stat *prior, const struct stat *current) {
     return plain_file(current) && prior->st_dev == current->st_dev && prior->st_ino == current->st_ino &&
            prior->st_mode == current->st_mode && prior->st_size == current->st_size &&
            prior->st_uid == current->st_uid && prior->st_gid == current->st_gid &&
-           prior->st_ctime == current->st_ctime && prior->st_mtime == current->st_mtime;
+           same_times(prior, current);
 }
 
 static int protected_acl(int fd) {
@@ -126,6 +185,75 @@ static int protected_acl(int fd) {
     (void)fd;
     return 1;
 #endif
+}
+
+int bridge_tw_list(const char *root, const char *relative, bridge_tw_name visit, void *context) {
+    int fd = -1, result = -1;
+    const char *leaf = NULL;
+    char *copy = NULL;
+    if (!root[0]) return -1;
+    if (!relative[0]) fd = open_root(root);
+    else if (bridge_atomic_relative(relative, 0) && (copy = strdup(relative))) {
+        int parent = target_parent(root, copy, &leaf);
+        if (parent >= 0) {
+            fd = openat(parent, leaf, dir_flags);
+            close(parent);
+        }
+    }
+    free(copy);
+    if (fd < 0) return -1;
+    DIR *dir = fdopendir(fd);
+    if (!dir) {
+        close(fd);
+        return -1;
+    }
+    for (size_t i = 0; i < 131072; ++i) {
+        errno = 0;
+        struct dirent *name = readdir(dir);
+        if (!name) {
+            if (!errno) result = 0;
+            break;
+        }
+        if (!strcmp(name->d_name, ".") || !strcmp(name->d_name, "..")) continue;
+        if (visit(name->d_name, context) != 0) break;
+    }
+    return closedir(dir) == 0 ? result : -1;
+}
+
+int bridge_tw_read(const char *root, const char *relative, int private_file,
+                   char **out, size_t *size) {
+    const char *leaf = NULL;
+    char *copy, *buffer = NULL;
+    int parent, fd = -1, result = -1;
+    struct stat before, after;
+    if (!root[0] || !bridge_atomic_relative(relative, 0) || !(copy = strdup(relative))) return -1;
+    parent = target_parent(root, copy, &leaf);
+    if (parent < 0) goto done;
+    fd = openat(parent, leaf, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0 || fstat(fd, &before) != 0 || !plain_file(&before) ||
+        (private_file && (before.st_uid != geteuid() || (before.st_mode & 077) || protected_acl(fd))) ||
+        before.st_size < 0 || (uintmax_t)before.st_size > BRIDGE_TW_FILE_LIMIT) goto done;
+    size_t length = (size_t)before.st_size;
+    buffer = malloc(length ? length : 1);
+    if (!buffer) goto done;
+    for (size_t at = 0; at < length;) {
+        ssize_t n = read(fd, buffer + at, length - at > 65536 ? 65536 : length - at);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) goto done;
+        at += (size_t)n;
+    }
+    if (fstatat(parent, leaf, &after, AT_SYMLINK_NOFOLLOW) != 0 || !same_file(&before, &after))
+        goto done;
+    *out = buffer;
+    *size = length;
+    buffer = NULL;
+    result = 0;
+done:
+    free(buffer);
+    if (fd >= 0) close(fd);
+    if (parent >= 0) close(parent);
+    free(copy);
+    return result;
 }
 
 #if defined(__linux__)
@@ -187,14 +315,27 @@ static int preserve_attributes(int original, int stage) {
 }
 #endif
 
-static int check_update(int parent, const char *leaf, struct stat *prior, int *opened) {
+static int matches_bytes(int fd, const struct stat *info, const char *expected, size_t length) {
+    if (info->st_size < 0 || (uintmax_t)info->st_size != length) return 0;
+    unsigned char scratch[16384];
+    for (size_t at = 0; at < length;) {
+        const size_t want = length - at > sizeof scratch ? sizeof scratch : length - at;
+        ssize_t count = pread(fd, scratch, want, (off_t)at);
+        if (count < 0 && errno == EINTR) continue;
+        if (count <= 0 || memcmp(scratch, expected + at, (size_t)count) != 0) return 0;
+        at += (size_t)count;
+    }
+    return 1;
+}
+
+static int check_update(int parent, const char *leaf, struct stat *prior, int *opened, int require_read) {
     struct stat found;
     int fd;
     *opened = -1;
     if (fstatat(parent, leaf, prior, AT_SYMLINK_NOFOLLOW) != 0 || !plain_file(prior) ||
         prior->st_uid != geteuid()) return BRIDGE_WRITE_ERROR;
     /* Test the same existing write authority as ordinary writes, without truncating. */
-    fd = openat(parent, leaf, O_WRONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+    fd = openat(parent, leaf, (require_read ? O_RDWR : O_WRONLY) | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
     if (fd < 0) return BRIDGE_WRITE_ERROR;
     if (fstat(fd, &found) != 0 || !same_file(prior, &found)) {
         close(fd);
@@ -233,6 +374,70 @@ static int publish(int stage, int parent, const char *leaf, int fresh) {
 #endif
 }
 
+static int no_delete_metadata(int fd) {
+#if defined(__linux__)
+    return !protected_acl(fd) && flistxattr(fd, NULL, 0) == 0;
+#elif defined(__APPLE__)
+    return !protected_acl(fd) && flistxattr(fd, NULL, 0, 0) == 0;
+#else
+    (void)fd;
+    return 0;
+#endif
+}
+
+int bridge_tw_remove(const char *root, const char *relative, const char *expected, size_t length) {
+    const char *leaf = NULL;
+    char *copy;
+    int parent, original = -1, result = BRIDGE_WRITE_ERROR;
+    struct bridge_stage stage;
+    struct stat before, moved, opened;
+    const int folder = expected == NULL;
+    const int extra = folder ? O_DIRECTORY : O_NONBLOCK;
+    if (!root[0] || !bridge_atomic_relative(relative, 0) || !(copy = strdup(relative))) return result;
+    parent = target_parent(root, copy, &leaf);
+    if (parent < 0) goto done;
+    original = openat(parent, leaf, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | extra);
+    if (original < 0 || fstat(original, &before) != 0 || before.st_uid != geteuid() ||
+        (folder ? !S_ISDIR(before.st_mode) : !plain_file(&before)) || !no_delete_metadata(original))
+        goto done;
+    if (!folder && !matches_bytes(original, &before, expected, length)) {
+        result = BRIDGE_WRITE_CHANGED;
+        goto done;
+    }
+    if (bridge_stage_open(parent, nonce(), &stage) != 0) goto done;
+    if (renameat(parent, leaf, stage.fd, "payload") != 0) {
+        bridge_stage_close(parent, &stage);
+        goto done;
+    }
+    /* The rename may have changed ctime. Compare the moved entry with
+     * the still-open original, then re-check bytes and metadata. */
+    if (fstat(original, &opened) != 0 || fstatat(stage.fd, "payload", &moved, AT_SYMLINK_NOFOLLOW) != 0 ||
+        opened.st_dev != moved.st_dev || opened.st_ino != moved.st_ino ||
+        opened.st_uid != geteuid() || !no_delete_metadata(original) ||
+        (folder ? !S_ISDIR(moved.st_mode) : (!same_file(&opened, &moved) ||
+            !matches_bytes(original, &moved, expected, length))) ||
+        unlinkat(stage.fd, "payload", folder ? AT_REMOVEDIR : 0) != 0) {
+        if (publish(stage.fd, parent, leaf, 1) == 0) {
+            bridge_stage_close(parent, &stage);
+            result = BRIDGE_WRITE_CHANGED;
+        } else {
+            /* A concurrent new entry prevented restoration. Keep the
+             * displaced object private instead of purging or overwriting. */
+            close(stage.fd);
+            result = BRIDGE_WRITE_RETENTION;
+        }
+        goto done;
+    }
+    int durable = fsync(stage.fd) == 0;
+    bridge_stage_close(parent, &stage);
+    result = fsync(parent) == 0 && durable ? BRIDGE_WRITE_OK : BRIDGE_WRITE_DURABILITY_UNKNOWN;
+done:
+    if (original >= 0) close(original);
+    if (parent >= 0) close(parent);
+    free(copy);
+    return result;
+}
+
 int bridge_atomic_write(const char *root, const char *relative, const char *bytes,
                         size_t length, const struct bridge_write_options *opts) {
     char *copy;
@@ -249,9 +454,13 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
     parent = target_parent(root, copy, &leaf);
     if (parent < 0) goto free_copy;
     if (!opts->fresh) {
-        result = check_update(parent, leaf, &prior, &old);
+        result = check_update(parent, leaf, &prior, &old, opts->expected != NULL);
         if (result != BRIDGE_WRITE_OK) goto close_parent;
         result = BRIDGE_WRITE_ERROR;
+        if (opts->expected && !matches_bytes(old, &prior, opts->expected, opts->expected_length)) {
+            result = BRIDGE_WRITE_CHANGED;
+            goto close_parent;
+        }
     }
     if (opts->fresh &&
         (fstatat(parent, leaf, &current, AT_SYMLINK_NOFOLLOW) == 0 || errno != ENOENT)) goto close_parent;
@@ -292,7 +501,11 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
     checkpoint(opts, "before-rename");
     if (!opts->fresh &&
         (fstatat(parent, leaf, &current, AT_SYMLINK_NOFOLLOW) != 0 ||
-         !same_file(&prior, &current))) goto clear_stage;
+         !same_file(&prior, &current) ||
+         (opts->expected && !matches_bytes(old, &current, opts->expected, opts->expected_length)))) {
+        if (opts->expected) result = BRIDGE_WRITE_CHANGED;
+        goto clear_stage;
+    }
     if (publish(stage.fd, parent, leaf, opts->fresh) != 0) goto clear_stage;
     checkpoint(opts, "after-rename");
     if ((opts->confirm_directory && !opts->confirm_directory(opts->cookie)) || fsync(parent) != 0)
