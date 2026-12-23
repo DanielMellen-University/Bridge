@@ -4,6 +4,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <aclapi.h>
+#include <winternl.h>
 #include "atomic_path.h"
 #include "atomic_write.h"
 #include <stdlib.h>
@@ -146,8 +147,7 @@ int bridge_atomic_mkdir(const char *root, const char *relative) {
 static int ordinary(HANDLE object, BY_HANDLE_FILE_INFORMATION *info) {
     return GetFileInformationByHandle(object, info) && GetFileType(object) == FILE_TYPE_DISK &&
            info->nNumberOfLinks == 1 &&
-           !(info->dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT |
-                                       FILE_ATTRIBUTE_ENCRYPTED | FILE_ATTRIBUTE_READONLY));
+           !(info->dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT));
 }
 
 static int same_object(const BY_HANDLE_FILE_INFORMATION *a, const BY_HANDLE_FILE_INFORMATION *b) {
@@ -333,12 +333,22 @@ static void remove_sibling(HANDLE file) {
 }
 
 static int ordinary_stored_metadata(HANDLE file, DWORD attrs) {
-    unsigned char buffer[4096];
-    FILE_STREAM_INFO *stream = (FILE_STREAM_INFO *)buffer;
+    /* FileEaInformation is the documented handle query for the EA size.
+     * This requests no extra privileges and does not read any EA contents. */
+    typedef NTSTATUS (NTAPI *query_information)(HANDLE, PIO_STATUS_BLOCK, PVOID, ULONG, FILE_INFORMATION_CLASS);
+    HMODULE kernel = GetModuleHandleW(L"ntdll.dll");
+    query_information query = kernel ? (query_information)GetProcAddress(kernel, "NtQueryInformationFile") : NULL;
+    IO_STATUS_BLOCK status;
+    ULONG ea_size = 0;
+    union { FILE_STREAM_INFO stream; unsigned char data[4096]; } buffer;
+    const FILE_STREAM_INFO *stream = &buffer.stream;
     const DWORD supported = FILE_ATTRIBUTE_NORMAL | FILE_ATTRIBUTE_ARCHIVE;
+    if ((attrs & ~supported) || !query ||
+        query(file, &status, &ea_size, sizeof ea_size, (FILE_INFORMATION_CLASS)7 /* FileEaInformation */) < 0 ||
+        ea_size != 0) return 0;
     /* Unknown file attributes or attached data streams must not vanish. */
-    if ((attrs & ~supported) ||
-        !GetFileInformationByHandleEx(file, FileStreamInfo, stream, sizeof buffer)) return 0;
+    if (!GetFileInformationByHandleEx(file, FileStreamInfo, buffer.data, sizeof buffer))
+        return GetLastError() == ERROR_HANDLE_EOF;
     return stream->NextEntryOffset == 0 && stream->StreamNameLength == sizeof(L"::$DATA") - sizeof(wchar_t) &&
            memcmp(stream->StreamName, L"::$DATA", stream->StreamNameLength) == 0;
 }
@@ -404,7 +414,8 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
     }
     if (!FlushFileBuffers(file) || !ordinary(file, &current) ||
         (((uint64_t)current.nFileSizeHigh << 32) | current.nFileSizeLow) != length) goto done;
-    if (!apply_final_security(opts->fresh ? reference : old, file) || !FlushFileBuffers(file)) {
+    if ((!opts->fresh && !SetFileTime(file, &prior.ftCreationTime, NULL, NULL)) ||
+        !apply_final_security(opts->fresh ? reference : old, file) || !FlushFileBuffers(file)) {
         result = BRIDGE_WRITE_METADATA;
         goto done;
     }
