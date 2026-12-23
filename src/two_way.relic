@@ -12,6 +12,7 @@ use two_way_state
 use two_way_verify
 use two_way_conflict
 use two_way_conflict_store
+use two_way_trash
 
 fun inspect(root, rules)
     let snapshot = two_way_scan.capture(root, rules)
@@ -174,9 +175,12 @@ fun apply_action(left, right, a)
     let bytes = two_way_verify.path(source, a.path, from)
     let before = two_way_verify.path(destination, a.path, into)
     if two_way_plan.candidate_deletion(a)
-        let result = two_way_io.remove(destination, a.path, before)
-        if result != "ok"
-            fail("deletion returned " + result)
+        let recovery = two_way_trash.archive(destination, a.path, into, before)
+        # Do not propagate a deletion if the path was recreated on the
+        # opposite side while the recovery copy was being published.
+        two_way_verify.path(source, a.path, from)
+        two_way_trash.retire(destination, a.path, before, recovery)
+        print("trashed " + two_way_record.show_path(a.path) + " -> " + recovery.receipt)
         return
     if from.kind == "dir"
         atomic.mkdir(destination, a.path)

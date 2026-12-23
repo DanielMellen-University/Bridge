@@ -329,3 +329,10 @@ if(BRIDGE_POSIX_MODES_AVAILABLE OR WIN32)
     -DTMP=${CMAKE_CURRENT_BINARY_DIR}/trash-vault-native
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/trash_vault_native.cmake)
 endif()
+
+if(WIN32 OR (BRIDGE_POSIX_MODES_AVAILABLE AND TARGET OpenSSL::Crypto))
+  add_test(NAME bridge_trash_cli
+    COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge>
+    -DTMP=${CMAKE_CURRENT_BINARY_DIR}/trash-cli
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/trash_cli.cmake)
+endif()
