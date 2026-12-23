@@ -1,0 +1,25 @@
+use std/os
+use ../src/two_way_plan
+
+fun expect(label, got, want)
+    if got != want
+        eprint(label + ": got " + str(got) + ", wanted " + str(want))
+        os.exit(1)
+
+let missing = two_way_plan.absent()
+let dir = two_way_plan.directory()
+let a = two_way_plan.regular(3, "aaa")
+let b = two_way_plan.regular(3, "bbb")
+let c = two_way_plan.regular(3, "ccc")
+
+expect("old file unchanged", two_way_plan.decision(a, a, a), "keep")
+expect("same edit on both roots", two_way_plan.decision(a, b, b), "keep")
+expect("new file from left", two_way_plan.decision(missing, a, missing), "to-right")
+expect("new file from right", two_way_plan.decision(missing, missing, a), "to-left")
+expect("new empty folder from left", two_way_plan.decision(missing, dir, missing), "to-right")
+expect("one changed left", two_way_plan.decision(a, b, a), "to-right")
+expect("one changed right", two_way_plan.decision(a, a, b), "to-left")
+expect("simultaneous divergent edits", two_way_plan.decision(a, b, c), "conflict")
+expect("different first copies", two_way_plan.decision(missing, a, b), "conflict")
+expect("file versus folder", two_way_plan.decision(a, a, dir), "conflict")
+expect("different length", two_way_plan.same(a, two_way_plan.regular(4, "aaa")), false)

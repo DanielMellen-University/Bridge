@@ -201,3 +201,8 @@ if(BRIDGE_POSIX_MODES_AVAILABLE OR WIN32)
       -DPOSIX_MODES=${BRIDGE_POSIX_MODES_AVAILABLE}
       -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/log_cli.cmake)
 endif()
+
+relic_add_program(bridge_two_way_plan tests/two_way_plan.relic
+  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/two_way_plan.relic")
+add_test(NAME bridge_two_way_plan
+  COMMAND ${CMAKE_COMMAND} -E env RELIC_LEAK_CHECK=1 $<TARGET_FILE:bridge_two_way_plan>)
