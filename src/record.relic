@@ -184,14 +184,16 @@ fun encode(entries)
 
 # A recorded path must be a relative path the walk could have
 # produced: no leading or trailing slash, no empty, dot or dot-dot
-# component, and not inside the reserved state folder.
+# component, and not inside the reserved state folder. Case variants
+# of the reserved folder count too, matching the walk, because on a
+# case-insensitive filesystem they are the same folder.
 fun valid_path(path)
     if path == "" or strings.starts_with(path, "/") or strings.ends_with(path, "/")
         return false
     if strings.contains(path, "//")
         return false
     let parts = strings.split(path, "/")
-    if parts[0] == ".bridge"
+    if strings.lower(parts[0]) == ".bridge"
         return false
     for part in parts
         if part == "." or part == ".."

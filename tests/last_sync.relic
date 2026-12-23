@@ -67,6 +67,7 @@ expect("unsorted paths are a problem", record.decode(sealed("bridge-last-sync 1\
 expect("both sides absent is a problem", record.decode(sealed("bridge-last-sync 1\n-\t-\ta\n")).problem != "", true)
 expect("dot-dot path is a problem", record.decode(sealed("bridge-last-sync 1\nd\td\t../a\n")).problem != "", true)
 expect("reserved path is a problem", record.decode(sealed("bridge-last-sync 1\nd\td\t.bridge/x\n")).problem != "", true)
+expect("case variant reserved path is a problem", record.decode(sealed("bridge-last-sync 1\nd\td\t.BRIDGE/x\n")).problem != "", true)
 expect("bad state in a line is a problem", record.decode(sealed("bridge-last-sync 1\nq\td\ta\n")).problem != "", true)
 expect("extra field is a problem", record.decode(sealed("bridge-last-sync 1\nd\td\ta\tb\n")).problem != "", true)
 
