@@ -182,11 +182,14 @@ fun run_sync(rest)
             eprint("bridge: cannot read {p}")
         eprint("bridge: sync stopped because some paths could not be read")
         os.exit(3)
+    let detections = []
+    if last.status == "ok"
+        detections = record.classify_all(last.entries, source_states, dest_states, options.rules)
     let actions = plan.plan(rows, s, d, with_modes)
     let bad = plan.conflicts(actions)
     if preview and len(bad) > 0
         print_first_sync_note(last)
-        for line in report.plan_lines(actions)
+        for line in report.sync_lines(actions, detections)
             print(line)
         print(report.preview_conflict_summary(len(bad)))
         os.exit(1)
@@ -220,7 +223,7 @@ fun run_sync(rest)
         print_first_sync_note(last)
         if dest_missing
             print("preview: dest folder '{dest}' would be created")
-        for line in report.plan_lines(actions)
+        for line in report.sync_lines(actions, detections)
             print(line)
         print(report.preview_summary(actions))
         return
@@ -246,7 +249,7 @@ fun run_sync(rest)
         if text != last.text
             record_problem = record.store(dest, text, with_modes)
     print_first_sync_note(last)
-    for line in report.plan_lines(actions)
+    for line in report.sync_lines(actions, detections)
         print(line)
     print(report.plan_summary(actions))
     if len(failures) > 0

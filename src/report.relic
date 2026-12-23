@@ -54,14 +54,63 @@ fun summary(c)
         line = line + ", {c["permission-only"]} permission-only"
     return line
 
+# One plan line, with any mode transition and last-sync
+# classification as a parenthesised note.
+fun action_line(a, label)
+    let notes = []
+    if "mode" in a and a.prior_mode != a.mode
+        append(notes, permissions.transition(a.prior_mode, a.mode))
+    if label != ""
+        append(notes, label)
+    let shown = a.shown
+    if len(notes) == 1
+        shown = shown + " (" + notes[0] + ")"
+    else if len(notes) == 2
+        shown = shown + " (" + notes[0] + ", " + notes[1] + ")"
+    return pad(a.kind) + shown
+
 # Lines for a sync plan, one per action, in plan order.
 fun plan_lines(actions)
     let out = []
     for a in actions
-        let shown = a.shown
-        if "mode" in a and a.prior_mode != a.mode
-            shown = shown + " (" + permissions.transition(a.prior_mode, a.mode) + ")"
-        append(out, pad(a.kind) + shown)
+        append(out, action_line(a, ""))
+    return out
+
+# Plan lines with last-sync classifications: an action carries its
+# label as a note, so a file restored after a dest deletion reads
+# "copy (deleted-right)" and never looks like a new file. A labelled
+# path with no action, such as a source deletion the dest still
+# holds, gets its own line. Everything stays in path order, and
+# unchanged paths are not listed.
+fun sync_lines(actions, rows)
+    let labels = {}
+    for row in rows
+        if row.label != "unchanged"
+            labels[row.path] = row.label
+    let acted = {}
+    for a in actions
+        acted[a.path] = true
+    let standalone = []
+    for row in rows
+        if row.label != "unchanged" and not (row.path in acted)
+            append(standalone, row)
+    let out = []
+    let i = 0
+    let j = 0
+    while i < len(actions) or j < len(standalone)
+        if j >= len(standalone) or (i < len(actions) and actions[i].path < standalone[j].path)
+            let label = ""
+            if actions[i].path in labels
+                label = labels[actions[i].path]
+            append(out, action_line(actions[i], label))
+            i = i + 1
+        else
+            let row = standalone[j]
+            let shown = row.path
+            if row.kind == "dir"
+                shown = shown + "/"
+            append(out, pad(row.label) + shown)
+            j = j + 1
     return out
 
 # Count actions by kind. Kinds that never occur count as 0 through get.

@@ -375,7 +375,7 @@ expect(preview_after_sync 0 "preview: nothing to copy (nothing changed)\n" "" sy
 # A repeated preview flag is accepted, and preview ignores dest-only files.
 expect(preview_repeated_flag 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview --preview pm_s pm_d)
 put(pm_d/extra.txt "extra\n")
-expect(preview_dest_only 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview pm_s pm_d)
+expect(preview_dest_only 0 "new-right     extra.txt\npreview: nothing to copy (nothing changed)\n" "" sync --preview pm_s pm_d)
 expect_text(preview_dest_only pm_d/extra.txt "extra\n")
 
 
@@ -602,7 +602,7 @@ expect(record_is_folder 3 "" "bridge: last-sync record 'ls_dir_d/.bridge/last-sy
 
 # A well-formed empty record loads and the sync proceeds.
 put(ls_d/.bridge/last-sync.txt "bridge-last-sync 1\nchecksum 483e7b28\n")
-expect(record_empty_loads 0 "copy          new.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync ls_s ls_d)
+expect(record_empty_loads 0 "new-right     keep.txt\ncopy          new.txt (new-left)\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync ls_s ls_d)
 expect_text(record_empty_loads ls_d/new.txt "new\n")
 
 # The sync above wrote a record holding both sides' states, including
@@ -619,5 +619,49 @@ expect_missing(record_preview_writes_nothing pvrec_d/.bridge)
 expect(record_preview_then_sync 0 "${first_sync}copy          a.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync pvrec_s pvrec_d)
 expect_dir(record_sync_creates_folder pvrec_d/.bridge)
 expect_missing(record_temp_left_behind pvrec_d/.bridge/last-sync.txt.tmp)
+
+# With a record in place, the next sync names which side moved.
+file(MAKE_DIRECTORY "${TMP}/det_s" "${TMP}/det_d")
+put(det_s/a.txt "a1\n")
+put(det_s/b.txt "b1\n")
+put(det_s/c.txt "c1\n")
+expect(detect_first_sync 0 "${first_sync}copy          a.txt\ncopy          b.txt\ncopy          c.txt\nsynced: 3 copied, 0 updated, 0 folders created\n" "" sync det_s det_d)
+expect(detect_no_change 0 "nothing to copy\n" "" sync det_s det_d)
+
+put(det_s/a.txt "a2\n")
+expect(detect_changed_left_preview 0 "update        a.txt (changed-left)\npreview: 0 to copy, 1 to update, 0 folders to create (nothing changed)\n" "" sync --preview det_s det_d)
+expect_text(detect_preview_changed_nothing det_d/a.txt "a1\n")
+expect(detect_changed_left 0 "update        a.txt (changed-left)\nsynced: 0 copied, 1 updated, 0 folders created\n" "" sync det_s det_d)
+
+put(det_d/b.txt "b dest edit\n")
+expect(detect_changed_right 0 "update        b.txt (changed-right)\nsynced: 0 copied, 1 updated, 0 folders created\n" "" sync det_s det_d)
+expect_text(detect_changed_right_source_wins det_d/b.txt "b1\n")
+
+put(det_s/c.txt "c source\n")
+put(det_d/c.txt "c dest\n")
+expect(detect_changed_both 0 "update        c.txt (changed-both)\nsynced: 0 copied, 1 updated, 0 folders created\n" "" sync det_s det_d)
+expect_text(detect_changed_both_source_wins det_d/c.txt "c source\n")
+
+put(det_s/d.txt "d\n")
+put(det_d/e.txt "e\n")
+expect(detect_new_each_side 0 "copy          d.txt (new-left)\nnew-right     e.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync det_s det_d)
+expect(detect_new_right_becomes_known 0 "nothing to copy\n" "" sync det_s det_d)
+
+# A source deletion is reported as a deletion, the dest copy is left
+# alone for now, and it is not reported as new on the next sync.
+file(REMOVE "${TMP}/det_s/a.txt")
+expect(detect_deleted_left 0 "deleted-left  a.txt\nnothing to copy\n" "" sync det_s det_d)
+expect_text(detect_deleted_left_keeps_dest det_d/a.txt "a2\n")
+expect(detect_deleted_left_not_new_again 0 "nothing to copy\n" "" sync det_s det_d)
+
+# A dest deletion is reported as a deletion, not as a new source
+# file, and one-way sync restores it from the source.
+file(REMOVE "${TMP}/det_d/b.txt")
+expect(detect_deleted_right 0 "copy          b.txt (deleted-right)\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync det_s det_d)
+expect_text(detect_deleted_right_restored det_d/b.txt "b1\n")
+
+file(REMOVE "${TMP}/det_s/c.txt" "${TMP}/det_d/c.txt")
+expect(detect_deleted_both 0 "deleted-both  c.txt\nnothing to copy\n" "" sync det_s det_d)
+expect(detect_deleted_both_forgotten 0 "nothing to copy\n" "" sync det_s det_d)
 
 message(STATUS "bridge checks passed: ${checks}")
