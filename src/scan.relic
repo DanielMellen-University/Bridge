@@ -2,6 +2,7 @@
 use std/files
 use std/strings
 use ignore
+use permissions
 
 # Strip trailing slashes, keeping a root such as "/" or "C:/".
 fun clean_root(root)
@@ -20,7 +21,20 @@ fun join(root, rel)
     return root + "/" + rel
 
 # Check that root can be scanned. Returns "" when it can, else a message.
-fun root_problem(root, side)
+fun root_problem(root, side, with_modes = false)
+    if with_modes
+        let kind = none
+        try
+            kind = permissions.kind(root)
+            if kind == "dir"
+                permissions.list(root)
+        catch e
+            return "cannot inspect " + side + " folder '{root}' without following links"
+        if kind == "missing"
+            return side + " folder '{root}' does not exist"
+        if kind != "dir"
+            return side + " path '{root}' is not a real folder"
+        return ""
     if not files.exists(root)
         return side + " folder '{root}' does not exist"
     if not files.is_dir(root)
@@ -35,11 +49,14 @@ fun root_problem(root, side)
 # separators) to {kind, size}: kind is "file" or "dir", size is the byte
 # count of a file and 0 for a folder. errors collects paths that could not
 # be read. Folders are recorded too, so an empty folder on one side shows up.
-fun walk(root, rel, entries, errors, rules)
+fun walk(root, rel, entries, errors, rules, with_modes)
     let dir = join(root, rel)
     let names = []
     try
-        names = files.list(dir)
+        if with_modes
+            names = permissions.list(dir)
+        else
+            names = files.list(dir)
     catch e
         append(errors, rel)
         return
@@ -50,9 +67,23 @@ fun walk(root, rel, entries, errors, rules)
         if ignore.matches(rules, child_rel)
             next
         let child = join(root, child_rel)
+        if with_modes
+            try
+                let kind = permissions.kind(child)
+                if kind == "dir"
+                    entries[child_rel] = {kind: "dir", size: 0}
+                    walk(root, child_rel, entries, errors, rules, true)
+                else if kind == "file"
+                    let info = permissions.info(child)
+                    entries[child_rel] = {kind: "file", size: info.size, mode: info.mode, protected: info.protected, mode_owned: info.mode_owned}
+                else
+                    append(errors, child_rel)
+            catch e
+                append(errors, child_rel)
+            next
         if files.is_dir(child)
             entries[child_rel] = {kind: "dir", size: 0}
-            walk(root, child_rel, entries, errors, rules)
+            walk(root, child_rel, entries, errors, rules, false)
         else if files.exists(child)
             try
                 entries[child_rel] = {kind: "file", size: files.size(child)}
@@ -63,10 +94,10 @@ fun walk(root, rel, entries, errors, rules)
             append(errors, child_rel)
 
 # Scan root. Returns {entries, errors}.
-fun scan_filtered(root, rules)
+fun scan_filtered(root, rules, with_modes = false)
     let entries = {}
     let errors = []
-    walk(root, "", entries, errors, rules)
+    walk(root, "", entries, errors, rules, with_modes)
     return {entries: entries, errors: errors}
 
 fun scan(root) = scan_filtered(root, [])

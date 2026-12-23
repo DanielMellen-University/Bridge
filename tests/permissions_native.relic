@@ -1,0 +1,211 @@
+use ../src/permissions
+use ../src/scan
+use ../src/ignore
+use ../src/compare
+use ../src/report
+use ../src/plan
+use ../src/apply
+use std/os
+
+let platform = os.args()[0]
+if permissions.supported() != (platform == "posix")
+    fail("native permission capability disagrees with build platform")
+if host_call("host_floor", [1.5]) != 1
+    fail("Bridge's native extension must delegate ordinary host operations")
+
+if permissions.supported()
+    let base = os.args()[1]
+    if permissions.kind(base + "/dir") != "dir"
+        fail("native kind should identify directories")
+    if permissions.kind(base + "/dir/file") != "file"
+        fail("native kind should identify regular files")
+    if permissions.kind(base + "/absent") != "missing"
+        fail("native kind should identify absent paths")
+    if permissions.kind(base + "/link") != "link"
+        fail("native kind must identify a final symlink without following it")
+    if permissions.kind(base + "/dangling") != "link"
+        fail("native kind must not confuse a dangling link with absence")
+    let refused = false
+    try
+        permissions.kind(base + "/link/file")
+    catch e
+        refused = true
+    if not refused
+        fail("native walk followed an intermediate symlink")
+    # 0641 = user read/write, group read, other execute.
+    if permissions.mode(base + "/dir/file") != 417
+        fail("native mode must return all and only the ordinary rwx bits")
+    for name in ["dir", "link", "dangling", "absent"]
+        let invalid = false
+        try
+            permissions.mode(base + "/" + name)
+        catch e
+            invalid = true
+        if not invalid
+            fail("native file mode accepted a non-regular path")
+    let regular = base + "/dir/file"
+    permissions.set_mode(regular, 416)  # 0640
+    if permissions.mode(regular) != 416
+        fail("applying the ordinary mode did not take effect")
+    for bad in [[regular, 512], [regular, -1], [base + "/link/file", 384], [base + "/dir", 384]]
+        let refused = false
+        try
+            permissions.set_mode(bad[0], bad[1])
+        catch e
+            refused = true
+        if not refused
+            fail("native setter accepted an unsafe path or non-ordinary mode")
+    if permissions.mode(regular) != 416
+        fail("invalid native requests changed the protected mode")
+    if permissions.read(regular) != "test bytes"
+        fail("descriptor read changed file contents")
+    let blocked = false
+    try
+        permissions.read(base + "/link/file")
+    catch e
+        blocked = true
+    if not blocked
+        fail("descriptor read followed a linked directory")
+    let created = base + "/new-file"
+    let bytes = "binary" + chr(0) + "file"
+    permissions.write(created, bytes, 488, true)  # 0750
+    if permissions.mode(created) != 488 or permissions.read(created) != bytes
+        fail("exclusive copy must keep bytes and all ordinary permission bits")
+    let refused_create = false
+    try
+        permissions.write(created, "should not overwrite", 384, true)
+    catch e
+        refused_create = true
+    if not refused_create or permissions.read(created) != bytes
+        fail("create-only permission write overwrote an occupied target")
+    permissions.write(created, "short", 416, false)
+    if permissions.read(created) != "short" or permissions.mode(created) != 416
+        fail("permission-aware replacement must truncate and apply the new mode")
+    host_call("bridge_test_deny_mode_after", [1])
+    let denied = false
+    try
+        permissions.write(created, "must not replace old bytes", 488, false)
+    catch e
+        denied = true
+    if not denied or permissions.read(created) != "short" or permissions.mode(created) != 416
+        fail("a denied destination mode must leave previous bytes and mode intact")
+    host_call("bridge_test_deny_mode_after", [2])
+    let widen_denied = false
+    try
+        permissions.write(created, "new but still restricted", 488, false)
+    catch e
+        widen_denied = true
+    if not widen_denied or permissions.read(created) != "new but still restricted" or permissions.mode(created) != 416
+        fail("failed final widening must not grant new access to the replacement")
+    permissions.write(created, "read-only update", 288, false)  # 0440
+    if permissions.read(created) != "read-only update" or permissions.mode(created) != 288
+        fail("a checked descriptor must still write after its ordinary mode removes write bits")
+    let names = permissions.list(base + "/dir")
+    if len(names) != 1 or names[0] != "file"
+        fail("native listing must exclude dot entries and preserve listed names")
+    let refused_list = false
+    try
+        permissions.list(base + "/link")
+    catch e
+        refused_list = true
+    if not refused_list
+        fail("permission-aware listing dereferenced a directory symlink")
+    permissions.mkdir(base + "/new-parent/child")
+    if permissions.kind(base + "/new-parent/child") != "dir"
+        fail("safe directory creation should make absent parent directories")
+    let refused_mkdir = false
+    try
+        permissions.mkdir(base + "/link/child")
+    catch e
+        refused_mkdir = true
+    if not refused_mkdir or permissions.kind(base + "/dir/child") != "missing"
+        fail("native mkdir traversed the linked fixture directory")
+    let info = permissions.info(regular)
+    if info.size != 10 or info.mode != 416 or info.protected or not info.mode_owned
+        fail("regular permission metadata disagrees with fixture")
+    let hard = base + "/hard-alias"
+    if not permissions.info(hard).protected
+        fail("hard-linked destination must be marked protected")
+    let refused_hardlink = false
+    try
+        permissions.write(hard, "blocked", 416, false)
+    catch e
+        refused_hardlink = true
+    if not refused_hardlink or permissions.read(base + "/hard-original") != "fixture hardlink bytes"
+        fail("permission-aware copy through a hard link changed another name")
+
+if permissions.octal(0) != "0000" or permissions.octal(511) != "0777"
+    fail("mode display lost a leading zero or a permission digit")
+if permissions.transition(416, 489) != "mode 0640 -> 0751"
+    fail("permission transition display must spell out old and new modes")
+if permissions.transition(none, 384) != "mode 0600"
+    fail("new-file mode display needs no invented old permission")
+
+
+if permissions.supported()
+    let root = os.args()[1] + "/scan-s"
+    let safe = scan.scan_filtered(root, [ignore.compile("excluded.txt"), ignore.compile("link")], true)
+    if len(keys(safe.entries)) != 1 or safe.entries["keep.txt"].mode != 416 or len(safe.errors) != 0
+        fail("permission scanning did not honor exclusions before native inspection")
+    let fail_closed = scan.scan_filtered(root, [ignore.compile("excluded.txt")], true)
+    if len(fail_closed.errors) != 1 or fail_closed.errors[0] != "link"
+        fail("permission scanning neither refuses nor follows a listed symlink")
+    if scan.root_problem(root + "/link", "test", true) == ""
+        fail("permission scanning allowed a symlink root")
+
+
+if permissions.supported()
+    let base = os.args()[1]
+    let left = base + "/scan-s"
+    let right = base + "/scan-t"
+    let rules = [ignore.compile("link"), ignore.compile("excluded.txt")]
+    let s = scan.scan_filtered(left, rules, true)
+    let d = scan.scan_filtered(right, rules, true)
+    let errors = []
+    let legacy = compare.compare(left, right, s, d, errors)
+    let rows = compare.compare(left, right, s, d, errors, true)
+    if len(errors) != 0 or len(rows) != 1 or legacy[0].status != "same"
+        fail("mode-only classification must be opt in")
+    let row = rows[0]
+    if row.status != "permission-only" or row.left_mode != 416 or row.right_mode != 488
+        fail("identical bytes with different ordinary modes must be identified")
+    let lines = report.lines(rows, s, d)
+    if lines[0] != "mode          keep.txt (mode 0640 -> 0750)"
+        fail("scan must display both sides of a permission change")
+    let summary = report.summary(report.counts(rows))
+    if summary != "1 difference: 0 only in left, 0 only in right, 0 changed, 0 type changed, 1 permission-only"
+        fail("scan must count mode-only differences")
+    let actions = plan.plan(rows, s, d, true)
+    if len(actions) != 1 or actions[0].kind != "chmod" or actions[0].mode != 416 or actions[0].prior_mode != 488
+        fail("mirror planning must change only the destination mode for identical bytes")
+    if len(plan.plan(rows, s, d)) != 0
+        fail("mode-only rows should not mutate content-only plans")
+    let absent = {entries: {}}
+    let copy = plan.plan([{path: "keep.txt", status: "left-only"}], s, absent, true)
+    if copy[0].kind != "copy" or copy[0].mode != 416 or copy[0].prior_mode != none
+        fail("new file plan lost the source mode")
+    let update = plan.plan([{path: "keep.txt", status: "changed"}], s, d, true)
+    if update[0].kind != "update" or update[0].mode != 416 or update[0].prior_mode != 488
+        fail("updated file plan lost existing and proposed modes")
+    if report.plan_lines(actions)[0] != "chmod         keep.txt (mode 0750 -> 0640)"
+        fail("permission preview must spell out the target transition")
+    if report.plan_lines(copy)[0] != "copy          keep.txt (mode 0640)"
+        fail("copy preview must disclose the new file mode")
+    if report.preview_summary(actions) != "preview: 0 to copy, 0 to update, 0 folders to create, 1 mode-only (nothing changed)"
+        fail("mode-only preview must not report nothing to do")
+    let failed = []
+    if apply.apply(left, right, actions, failed, true) != 1 or len(failed) != 0
+        fail("applying a mode-only plan did not finish")
+    let target = right + "/keep.txt"
+    if permissions.mode(target) != 416 or permissions.read(target) != "same bytes"
+        fail("mode-only plan must preserve bytes")
+    let blocked = apply.permission_conflicts(base, [
+        {kind: "copy", path: "dangling", protected: false},
+        {kind: "mkdir", path: "link/child"},
+        {kind: "chmod", path: "hard-alias", protected: true},
+        {kind: "copy", path: "not-yet-there", protected: false},
+        {kind: "update", path: "different-owner", protected: false, mode_owned: false, mode: 488, prior_mode: 416},
+        {kind: "update", path: "unchanged-mode", protected: false, mode_owned: false, mode: 416, prior_mode: 416}
+    ])
+    if len(blocked) != 4 or blocked[0].path != "dangling" or blocked[1].path != "link/child" or blocked[2].path != "hard-alias" or blocked[3].path != "different-owner"
+        fail("permission preflight must distinguish unsafe paths, occupied inodes, and modes that require ownership")

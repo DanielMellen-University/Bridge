@@ -9,7 +9,7 @@
 7. Deletions move to a trash folder instead of being removed outright.
 8. Ignore rules for files and folders (done, #4).
 9. Interrupted syncs are safe to resume and never leave half-written files.
-10. Sync file permissions where supported.
+10. Sync ordinary file permissions where supported with an opt-in flag. Done.
 11. Log of every sync that can be reviewed later.
 12. Undo command that reverses the last sync.
 13. Release v1.0.0 with docs and examples.

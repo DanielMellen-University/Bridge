@@ -17,11 +17,32 @@ endif()
 
 enable_testing()
 
+if(UNIX)
+  include(CheckCSourceCompiles)
+  check_c_source_compiles([=[
+#define _POSIX_C_SOURCE 200809L
+#include <dirent.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+int main(void) {
+    int (*open_relative)(int, const char *, int, ...) = openat;
+    int (*stat_relative)(int, const char *, struct stat *, int) = fstatat;
+    int (*mkdir_relative)(int, const char *, mode_t) = mkdirat;
+    int (*mode_by_fd)(int, mode_t) = fchmod;
+    DIR *(*list_by_fd)(int) = fdopendir;
+    const int flags = O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC | AT_SYMLINK_NOFOLLOW;
+    return flags && open_relative && stat_relative && mkdir_relative && mode_by_fd && list_by_fd ? 0 : 1;
+}
+]=] BRIDGE_POSIX_MODES_AVAILABLE)
+endif()
+
 relic_add_program(bridge src/main.relic)
 
 add_test(NAME bridge_cli
   COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge>
     -DTMP=${CMAKE_CURRENT_BINARY_DIR}/checks -DSRC=${CMAKE_CURRENT_SOURCE_DIR}
+    -DPOSIX_MODES=${BRIDGE_POSIX_MODES_AVAILABLE}
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check.cmake)
 
 relic_add_program(bridge_ignore_rules tests/ignore_rules.relic
@@ -29,3 +50,35 @@ relic_add_program(bridge_ignore_rules tests/ignore_rules.relic
 
 add_test(NAME bridge_ignore_rules
   COMMAND ${CMAKE_COMMAND} -E env RELIC_LEAK_CHECK=1 $<TARGET_FILE:bridge_ignore_rules>)
+
+# Redirect lookup only in the two selected generated Bridge programs.
+# The Relic dependency itself retains all its original symbols.
+function(bridge_use_permission_host target)
+  target_sources(${target} PRIVATE src/permissions_host.c)
+  target_compile_definitions(${target} PRIVATE rl_builtin=bridge_builtin)
+  if(BRIDGE_POSIX_MODES_AVAILABLE)
+    target_compile_definitions(${target} PRIVATE BRIDGE_POSIX_MODES=1)
+  endif()
+endfunction()
+
+bridge_use_permission_host(bridge)
+
+relic_add_program(bridge_permissions_native tests/permissions_native.relic
+  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/permissions.relic"
+          "${CMAKE_CURRENT_SOURCE_DIR}/src/scan.relic"
+          "${CMAKE_CURRENT_SOURCE_DIR}/src/ignore.relic"
+          "${CMAKE_CURRENT_SOURCE_DIR}/src/compare.relic"
+          "${CMAKE_CURRENT_SOURCE_DIR}/src/report.relic"
+          "${CMAKE_CURRENT_SOURCE_DIR}/src/plan.relic"
+          "${CMAKE_CURRENT_SOURCE_DIR}/src/apply.relic")
+bridge_use_permission_host(bridge_permissions_native)
+target_compile_definitions(bridge_permissions_native PRIVATE BRIDGE_TEST_MODE_DENIAL=1)
+set(bridge_permissions_platform unsupported)
+if(BRIDGE_POSIX_MODES_AVAILABLE)
+  set(bridge_permissions_platform posix)
+endif()
+add_test(NAME bridge_permissions_native
+  COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge_permissions_native>
+    -DPLATFORM=${bridge_permissions_platform}
+    -DTMP=${CMAKE_CURRENT_BINARY_DIR}/permission-native
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/permissions_native.cmake)

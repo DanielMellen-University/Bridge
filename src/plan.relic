@@ -5,6 +5,7 @@ use scan
 #   "mkdir"     a folder that is only in the source
 #   "copy"      a file that is only in the source
 #   "update"    a file on both sides with different bytes
+#   "chmod"     an opt-in mode-only change to a regular file
 #   "conflict"  a file on one side and a folder on the other
 #
 # Paths that are only in the destination give no action: one-way sync
@@ -18,7 +19,7 @@ fun shown(path, kind)
 # Build the plan from compare rows (source is the left side, destination
 # the right). Returns a list of {kind, path, shown} in path order, so a
 # folder comes before anything inside it.
-fun plan(rows, source, dest)
+fun plan(rows, source, dest, with_modes = false)
     let actions = []
     for row in rows
         let p = row.path
@@ -26,10 +27,17 @@ fun plan(rows, source, dest)
             let k = source.entries[p].kind
             if k == "dir"
                 append(actions, {kind: "mkdir", path: p, shown: shown(p, k)})
+            else if with_modes
+                append(actions, {kind: "copy", path: p, shown: p, mode: source.entries[p].mode, prior_mode: none, protected: false})
             else
                 append(actions, {kind: "copy", path: p, shown: shown(p, k)})
         else if row.status == "changed"
-            append(actions, {kind: "update", path: p, shown: p})
+            if with_modes
+                append(actions, {kind: "update", path: p, shown: p, mode: source.entries[p].mode, prior_mode: dest.entries[p].mode, protected: dest.entries[p].protected, mode_owned: dest.entries[p].mode_owned})
+            else
+                append(actions, {kind: "update", path: p, shown: p})
+        else if row.status == "permission-only" and with_modes
+            append(actions, {kind: "chmod", path: p, shown: p, mode: row.left_mode, prior_mode: row.right_mode, protected: dest.entries[p].protected, mode_owned: dest.entries[p].mode_owned})
         else if row.status == "type-changed"
             append(actions, {kind: "conflict", path: p, shown: p})
     return actions

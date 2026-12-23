@@ -127,12 +127,42 @@ preview stop before writing if a planned new destination path already
 resolves on disk, such as through case-insensitive lookup. See
 [Design](DESIGN.md#ignore-rules) for how the walk enforces this.
 
+## Sync ordinary file permissions
+
+Normal scan and sync compare/copy file contents, not permissions. Before the
+folder names, add `--permissions` to include regular-file permissions:
+
+```sh
+bridge scan --permissions LEFT RIGHT
+bridge sync --preview --permissions SOURCE DEST
+bridge sync --permissions SOURCE DEST
+```
+
+On supported POSIX platforms this compares and copies only the nine
+read/write/execute bits. A mode-only change leaves the bytes alone, and a
+new or updated file receives the source's ordinary mode. The preview
+shows whether bytes would be copied and the planned destination mode
+(e.g. `0750 -> 0640`) without writing or creating anything. Ignore rules
+work the same way and are applied before path inspection.
+
+Bridge does not copy directory permissions, ownership, ACLs, or special mode
+bits. To avoid touching another path, the permission-aware walk refuses
+symlinks that were not ignored; the plan also refuses to modify hard-linked
+or special-mode destinations, or change modes on files the current user
+does not own. Before a content update, Bridge verifies mode-change access
+without broadening the old bytes' permissions. It grants any newly requested
+access only after writing the replacement bytes. These checks do not make
+a sync transactional: a failure may leave previously completed copies,
+partial new contents, or a more restrictive mode.
+Windows and other unsupported builds explain the skip and keep operating
+in content-only mode.
+
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
 | 0 | the folders are the same, sync finished, or help or version was printed |
-| 1 | scan found differences, or sync/preview stopped on a conflict or an already occupied new destination path |
+| 1 | scan found differences, or sync/preview stopped on a conflict or unsafe destination |
 | 2 | wrong command or arguments |
 | 3 | a folder is missing or not a folder, a path could not be read, or sync could not write a file |
 
@@ -148,8 +178,8 @@ bridge scan -- -left -right
 
 ## Limits
 
-- Symbolic links are followed. A link to a folder is scanned as that folder. A broken link stops the scan with exit 3.
-- Modification times and permissions are not read.
+- In content-only mode, symbolic links are followed. A link to a folder is scanned as that folder. A broken link stops the scan with exit 3.
+- Modification times are not compared. Ordinary file permissions are compared only with --permissions on supported builds.
 - Every file is read whole to compare it.
 
 ## More

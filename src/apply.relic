@@ -1,6 +1,7 @@
 # Carrying out a plan: making folders and copying files.
 use std/files
 use scan
+use permissions
 
 # Copy one file whole. Reading and writing keep every byte, so binary
 # files, NUL bytes and line endings are copied as they are.
@@ -11,16 +12,25 @@ fun copy_file(from, to)
 # the files inside them because the plan is in path order. Each action
 # that fails adds its shown path to failures and the rest still run.
 # Returns the number of actions that worked.
-fun apply(source_root, dest_root, actions, failures)
+fun apply(source_root, dest_root, actions, failures, with_modes = false)
     let done = 0
     for a in actions
         let target = scan.join(dest_root, a.path)
         try
             if a.kind == "mkdir"
-                files.make_dir(target)
+                if with_modes
+                    permissions.mkdir(target)
+                else
+                    files.make_dir(target)
+            else if a.kind == "chmod" and with_modes
+                permissions.set_mode(target, a.mode)
             else if a.kind == "copy" or a.kind == "update"
-                files.ensure_parent(target)
-                copy_file(scan.join(source_root, a.path), target)
+                let origin = scan.join(source_root, a.path)
+                if with_modes
+                    permissions.write(target, permissions.read(origin), a.mode, a.kind == "copy")
+                else
+                    files.ensure_parent(target)
+                    copy_file(origin, target)
             else
                 next
             done = done + 1
@@ -41,10 +51,33 @@ fun occupied_new_paths(dest_root, actions)
 
 # Check that every file the plan copies can be read, before anything is
 # written. Unreadable paths are added to unreadable.
-fun readable(source_root, actions, unreadable)
+fun readable(source_root, actions, unreadable, with_modes = false)
     for a in actions
         if a.kind == "copy" or a.kind == "update"
             try
-                files.read(scan.join(source_root, a.path))
+                let origin = scan.join(source_root, a.path)
+                if with_modes
+                    permissions.read(origin)
+                else
+                    files.read(origin)
             catch e
                 append(unreadable, a.path)
+
+# Reject a whole permission-aware plan before preview/apply if it would
+# modify a protected inode or a logically new target already exists.
+fun permission_conflicts(dest_root, actions)
+    let blocked = []
+    for a in actions
+        if "protected" in a and a.protected
+            append(blocked, {path: a.path, reason: "destination has hard links or special bits"})
+        else if "mode_owned" in a and not a.mode_owned and a.mode != a.prior_mode
+            append(blocked, {path: a.path, reason: "changing permissions requires owning the destination"})
+        else if a.kind == "copy" or a.kind == "mkdir"
+            let kind = none
+            try
+                kind = permissions.kind(scan.join(dest_root, a.path))
+            catch e
+                kind = none
+            if kind != "missing"
+                append(blocked, {path: a.path, reason: "new destination is occupied or not safe to inspect"})
+    return blocked

@@ -3,6 +3,7 @@ use std/files
 use std/lists
 use std/maps
 use scan
+use permissions
 
 # Status values:
 #   "same"         same kind, and same bytes for files
@@ -10,6 +11,7 @@ use scan
 #   "right-only"   present only in the right folder
 #   "changed"      a file on both sides with different bytes
 #   "type-changed" a file on one side and a folder on the other
+#   "permission-only" identical regular file bytes, different rwx modes
 
 fun all_paths(l, r)
     let seen = {}
@@ -21,19 +23,23 @@ fun all_paths(l, r)
 
 # Compare the file at left_path with the file at right_path. Sizes are
 # checked first so files of different length are not read.
-fun same_bytes(left_path, right_path, left_size, right_size)
+fun same_bytes(left_path, right_path, left_size, right_size, with_modes)
     if left_size != right_size
         return false
+    if with_modes
+        return permissions.read(left_path) == permissions.read(right_path)
     return files.read(left_path) == files.read(right_path)
 
 # Compare two scans. Returns a list of {path, status} in path order.
 # errors collects relative paths whose files could not be read.
-fun compare(left_root, right_root, l, r, errors)
+fun compare(left_root, right_root, l, r, errors, with_modes = false)
     let out = []
     for p in all_paths(l.entries, r.entries)
         let in_l = maps.has_key(l.entries, p)
         let in_r = maps.has_key(r.entries, p)
         let status = "same"
+        let left_mode = none
+        let right_mode = none
         if in_l and not in_r
             status = "left-only"
         else if in_r and not in_l
@@ -45,10 +51,15 @@ fun compare(left_root, right_root, l, r, errors)
                 status = "type-changed"
             else if a.kind == "file"
                 try
-                    if not same_bytes(scan.join(left_root, p), scan.join(right_root, p), a.size, b.size)
+                    if not same_bytes(scan.join(left_root, p), scan.join(right_root, p), a.size, b.size, with_modes)
                         status = "changed"
+                    if with_modes and a.mode != b.mode
+                        left_mode = a.mode
+                        right_mode = b.mode
+                        if status == "same"
+                            status = "permission-only"
                 catch e
                     append(errors, "both: " + p)
                     next
-        append(out, {path: p, status: status})
+        append(out, {path: p, status: status, left_mode: left_mode, right_mode: right_mode})
     return out

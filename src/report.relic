@@ -1,5 +1,6 @@
 # Turning comparison rows into the lines scan prints.
 use std/strings
+use permissions
 
 let LABEL_WIDTH = 14
 
@@ -24,31 +25,43 @@ fun lines(rows, l, r)
     let out = []
     for row in rows
         if row.status != "same"
-            append(out, pad(row.status) + shown_path(row, l, r))
+            let label = row.status
+            if row.status == "permission-only"
+                label = "mode"
+            let shown = shown_path(row, l, r)
+            if row.left_mode != none
+                shown = shown + " (" + permissions.transition(row.left_mode, row.right_mode) + ")"
+            append(out, pad(label) + shown)
     return out
 
 # Count differences by status.
 fun counts(rows)
-    let c = {"left-only": 0, "right-only": 0, "changed": 0, "type-changed": 0}
+    let c = {"left-only": 0, "right-only": 0, "changed": 0, "type-changed": 0, "permission-only": 0}
     for row in rows
         if row.status != "same"
             c[row.status] = c[row.status] + 1
     return c
 
 fun summary(c)
-    let total = c["left-only"] + c["right-only"] + c["changed"] + c["type-changed"]
+    let total = c["left-only"] + c["right-only"] + c["changed"] + c["type-changed"] + c["permission-only"]
     if total == 0
         return "no differences"
     let word = "differences"
     if total == 1
         word = "difference"
-    return "{total} {word}: {c["left-only"]} only in left, {c["right-only"]} only in right, {c["changed"]} changed, {c["type-changed"]} type changed"
+    let line = "{total} {word}: {c["left-only"]} only in left, {c["right-only"]} only in right, {c["changed"]} changed, {c["type-changed"]} type changed"
+    if c["permission-only"] > 0
+        line = line + ", {c["permission-only"]} permission-only"
+    return line
 
 # Lines for a sync plan, one per action, in plan order.
 fun plan_lines(actions)
     let out = []
     for a in actions
-        append(out, pad(a.kind) + a.shown)
+        let shown = a.shown
+        if "mode" in a and a.prior_mode != a.mode
+            shown = shown + " (" + permissions.transition(a.prior_mode, a.mode) + ")"
+        append(out, pad(a.kind) + shown)
     return out
 
 # Count actions by kind. Kinds that never occur count as 0 through get.
@@ -73,12 +86,16 @@ fun plan_summary(actions)
     let copied = count_of(c, "copy")
     let updated = count_of(c, "update")
     let made = count_of(c, "mkdir")
-    if copied + updated + made == 0
+    let modes = count_of(c, "chmod")
+    if copied + updated + made + modes == 0
         return "nothing to copy"
     let folders = "folders"
     if made == 1
         folders = "folder"
-    return "synced: {copied} copied, {updated} updated, {made} {folders} created"
+    let info = "synced: {copied} copied, {updated} updated, {made} {folders} created"
+    if modes > 0
+        info = info + ", {modes} mode-only"
+    return info
 
 # Summary of a preview: what a sync would do, making clear that nothing
 # was changed.
@@ -87,12 +104,16 @@ fun preview_summary(actions)
     let copied = count_of(c, "copy")
     let updated = count_of(c, "update")
     let made = count_of(c, "mkdir")
-    if copied + updated + made == 0
+    let modes = count_of(c, "chmod")
+    if copied + updated + made + modes == 0
         return "preview: nothing to copy (nothing changed)"
     let folders = "folders"
     if made == 1
         folders = "folder"
-    return "preview: {copied} to copy, {updated} to update, {made} {folders} to create (nothing changed)"
+    let info = "preview: {copied} to copy, {updated} to update, {made} {folders} to create"
+    if modes > 0
+        info = info + ", {modes} mode-only"
+    return info + " (nothing changed)"
 
 # Summary line for a preview stopped by conflicts.
 fun preview_conflict_summary(n)

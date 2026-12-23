@@ -1,0 +1,39 @@
+# Bridge-local mode primitives. Unsupported platforms never apply modes.
+fun supported() = host_call("bridge_permissions_supported", [])
+
+# Native kind inspection never dereferences a symbolic link.
+fun kind(path) = host_call("bridge_permissions_kind", [path])
+
+# Return only the nine POSIX read/write/execute bits of a regular file.
+fun mode(path) = host_call("bridge_permissions_mode", [path])
+
+# Adjust a regular file through a descriptor, with no symlink traversal.
+fun set_mode(path, value) = host_call("bridge_permissions_set", [path, value])
+
+# The permission-aware compare and copy paths read bytes through no-follow
+# file descriptors rather than reopening a checked path with a plain read.
+fun read(path) = host_call("bridge_permissions_read", [path])
+
+# New files use an exclusive create; updates verify a regular descriptor
+# before truncating. Byte writes and mode changes use that same file.
+fun write(path, bytes, value, fresh) = host_call("bridge_permissions_write", [path, bytes, value, fresh])
+
+# No-follow directory enumeration for permission-aware tree walks.
+fun list(path) = host_call("bridge_permissions_list", [path])
+
+# New destination folders stay on a descriptor-walked no-follow path.
+fun mkdir(path) = host_call("bridge_permissions_mkdir", [path])
+
+# Size and mode come from the same no-follow stat snapshot. Existing
+# hard-linked and special-mode destinations are not safe mode targets.
+fun info(path) = host_call("bridge_permissions_info", [path])
+
+# Render ordinary modes consistently, including leading zeros.
+fun octal(value)
+    let digits = "01234567"
+    return "0" + digits[int(value / 64)] + digits[int(value / 8) % 8] + digits[value % 8]
+
+fun transition(before, after)
+    if before == none
+        return "mode " + octal(after)
+    return "mode " + octal(before) + " -> " + octal(after)
