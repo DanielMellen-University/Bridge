@@ -11,7 +11,7 @@ Bridge keeps two folders the same. It copies changes one way now. Later it will 
 | `src/main.relic` | command line, exit codes, error messages |
 | `src/scan.relic` | root checks and the tree walk |
 | `src/compare.relic` | pairs paths from both trees and decides each status |
-| `src/report.relic` | output lines and the summary |
+| `src/report.relic` | output lines and the summaries, including preview |
 | `src/plan.relic` | turns a comparison into a list of sync actions |
 | `src/apply.relic` | carries out a sync plan |
 | `tests/check.cmake` | runs `bridge` and checks stdout, stderr and exit code |
