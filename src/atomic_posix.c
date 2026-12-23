@@ -173,6 +173,39 @@ static int protected_acl(int fd) {
 #endif
 }
 
+int bridge_tw_list(const char *root, const char *relative, bridge_tw_name visit, void *context) {
+    int fd = -1, result = -1;
+    const char *leaf = NULL;
+    char *copy = NULL;
+    if (!root[0]) return -1;
+    if (!relative[0]) fd = open_root(root);
+    else if (bridge_atomic_relative(relative, 0) && (copy = strdup(relative))) {
+        int parent = target_parent(root, copy, &leaf);
+        if (parent >= 0) {
+            fd = openat(parent, leaf, dir_flags);
+            close(parent);
+        }
+    }
+    free(copy);
+    if (fd < 0) return -1;
+    DIR *dir = fdopendir(fd);
+    if (!dir) {
+        close(fd);
+        return -1;
+    }
+    for (size_t i = 0; i < 131072; ++i) {
+        errno = 0;
+        struct dirent *name = readdir(dir);
+        if (!name) {
+            if (!errno) result = 0;
+            break;
+        }
+        if (!strcmp(name->d_name, ".") || !strcmp(name->d_name, "..")) continue;
+        if (visit(name->d_name, context) != 0) break;
+    }
+    return closedir(dir) == 0 ? result : -1;
+}
+
 int bridge_tw_read(const char *root, const char *relative, int private_file,
                    char **out, size_t *size) {
     const char *leaf = NULL;

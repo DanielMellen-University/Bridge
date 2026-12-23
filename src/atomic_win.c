@@ -342,6 +342,54 @@ static int owner_only_handle(HANDLE handle, PSID user, int require_protection, i
     return okay;
 }
 
+int bridge_tw_list(const char *root, const char *relative, bridge_tw_name visit, void *context) {
+    struct bridge_win_target target;
+    WIN32_FIND_DATAW entry;
+    static const char probe[] = ".bridge-root-probe";
+    size_t n = strlen(relative);
+    char *path = NULL;
+    wchar_t *glob;
+    HANDLE scan;
+    int result = -1;
+    if (n > 4096 || (n && !bridge_atomic_relative(relative, 1))) return -1;
+    path = malloc(n + sizeof probe + 1);
+    if (!path) return -1;
+    if (n) {
+        memcpy(path, relative, n);
+        path[n++] = '/';
+    }
+    memcpy(path + n, probe, sizeof probe);
+    int ready = prepare_target(root, path, &target);
+    free(path);
+    if (ready != 0) return -1;
+    glob = join(target.parent, L"*");
+    if (!glob) {
+        drop_target(&target);
+        return -1;
+    }
+    scan = FindFirstFileW(glob, &entry);
+    free(glob);
+    if (failed(scan)) {
+        result = GetLastError() == ERROR_FILE_NOT_FOUND ? 0 : -1;
+    } else {
+        for (size_t i = 0; i < 131072; ++i) {
+            if (wcscmp(entry.cFileName, L".") && wcscmp(entry.cFileName, L"..")) {
+                char utf8[1024];
+                if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, entry.cFileName, -1,
+                                        utf8, sizeof utf8, NULL, NULL) || visit(utf8, context) != 0)
+                    break;
+            }
+            if (!FindNextFileW(scan, &entry)) {
+                result = GetLastError() == ERROR_NO_MORE_FILES ? 0 : -1;
+                break;
+            }
+        }
+        if (!FindClose(scan)) result = -1;
+    }
+    drop_target(&target);
+    return result;
+}
+
 int bridge_tw_read(const char *root, const char *relative, int private_file,
                    char **out, size_t *size) {
     struct bridge_win_target target;

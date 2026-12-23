@@ -2,6 +2,12 @@
 #include <string.h>
 #include <stdlib.h>
 
+static int found(const char *name, void *context) {
+    if (strcmp(name, "input.txt") != 0) return -1;
+    ++*(int *)context;
+    return 0;
+}
+
 int main(int argc, char **argv) {
     struct bridge_root_pair pair, reverse;
     if (argc != 4) return 1;
@@ -23,5 +29,9 @@ int main(int argc, char **argv) {
     if (!bridge_tw_read(argv[1], "../right/file", 0, &bytes, &n) ||
         !bridge_tw_read(argv[1], "nested", 0, &bytes, &n) ||
         !bridge_tw_read(argv[1], "missing", 0, &bytes, &n)) return 6;
+    int count = 0;
+    if (bridge_tw_list(argv[1], "nested", found, &count) || count != 1 ||
+        !bridge_tw_list(argv[1], "../right", found, &count) ||
+        !bridge_tw_list(argv[1], "nested/input.txt", found, &count)) return 7;
     return 0;
 }

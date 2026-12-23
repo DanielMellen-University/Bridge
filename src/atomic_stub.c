@@ -42,3 +42,8 @@ int bridge_tw_read(const char *root, const char *path, int private_file,
     (void)root; (void)path; (void)private_file; (void)out; (void)size;
     return -1;
 }
+
+int bridge_tw_list(const char *root, const char *path, bridge_tw_name visit, void *context) {
+    (void)root; (void)path; (void)visit; (void)context;
+    return -1;
+}
