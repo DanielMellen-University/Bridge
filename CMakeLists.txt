@@ -106,9 +106,17 @@ endif()
 set(BRIDGE_ATOMIC_FILES src/atomic_path.c)
 if(BRIDGE_POSIX_MODES_AVAILABLE)
   list(APPEND BRIDGE_ATOMIC_FILES src/atomic_stage.c src/atomic_posix.c)
+elseif(WIN32)
+  list(APPEND BRIDGE_ATOMIC_FILES src/atomic_win.c)
+endif()
+if(BRIDGE_POSIX_MODES_AVAILABLE OR WIN32)
   add_executable(bridge_atomic_file tests/atomic_file.c ${BRIDGE_ATOMIC_FILES})
   target_include_directories(bridge_atomic_file PRIVATE src)
-  target_compile_definitions(bridge_atomic_file PRIVATE BRIDGE_POSIX_MODES=1)
+  if(BRIDGE_POSIX_MODES_AVAILABLE)
+    target_compile_definitions(bridge_atomic_file PRIVATE BRIDGE_POSIX_MODES=1)
+  else()
+    target_link_libraries(bridge_atomic_file PRIVATE advapi32)
+  endif()
   add_test(NAME bridge_atomic_file
     COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge_atomic_file>
       -DTMP=${CMAKE_CURRENT_BINARY_DIR}/atomic-file
