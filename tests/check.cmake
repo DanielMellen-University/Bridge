@@ -340,4 +340,8 @@ expect(preview_unknown_option 2 "" "bridge: unknown option '--deep' for sync (us
 expect(preview_missing_source 3 "" "bridge: source folder 'missing' does not exist\n" sync --preview missing pv_d)
 expect(preview_dest_is_file 3 "" "bridge: dest path 'sync_file.txt' is not a folder\n" sync --preview pv_s sync_file.txt)
 
+
+# Preview before "--" still allows dash folder names.
+expect(preview_dash_folder 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview -- -ds -dd)
+
 message(STATUS "bridge checks passed: ${checks}")
