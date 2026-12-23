@@ -7,6 +7,7 @@
 #include <winternl.h>
 #include "atomic_path.h"
 #include "atomic_write.h"
+#include "log_local.h"
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
@@ -245,7 +246,7 @@ struct owner_only {
     ACL *acl;
 };
 
-static int private_policy(struct owner_only *policy) {
+static int private_policy(struct owner_only *policy, DWORD inheritance) {
     HANDLE token;
     DWORD size = 0, acl_size;
     PSID sid;
@@ -263,7 +264,7 @@ static int private_policy(struct owner_only *policy) {
     acl_size = sizeof(ACL) + offsetof(ACCESS_ALLOWED_ACE, SidStart) + GetLengthSid(sid);
     policy->acl = malloc(acl_size);
     if (!policy->acl || !InitializeAcl(policy->acl, acl_size, ACL_REVISION) ||
-        !AddAccessAllowedAce(policy->acl, ACL_REVISION, FILE_ALL_ACCESS, sid) ||
+        !AddAccessAllowedAceEx(policy->acl, ACL_REVISION, inheritance, FILE_ALL_ACCESS, sid) ||
         !InitializeSecurityDescriptor(&policy->descriptor, SECURITY_DESCRIPTOR_REVISION) ||
         !SetSecurityDescriptorDacl(&policy->descriptor, TRUE, policy->acl, FALSE) ||
         !SetSecurityDescriptorControl(&policy->descriptor, SE_DACL_PROTECTED, SE_DACL_PROTECTED))
@@ -274,7 +275,7 @@ static int private_policy(struct owner_only *policy) {
     return 1;
 }
 
-static int owner_only_handle(HANDLE handle, PSID user) {
+static int owner_only_handle(HANDLE handle, PSID user, int require_protection, int directory) {
     PSECURITY_DESCRIPTOR descriptor = security(handle);
     SECURITY_DESCRIPTOR_CONTROL control;
     DWORD revision;
@@ -283,10 +284,13 @@ static int owner_only_handle(HANDLE handle, PSID user) {
     BOOL present, ignored;
     int okay = 0;
     if (descriptor && GetSecurityDescriptorControl(descriptor, &control, &revision) &&
-        (control & SE_DACL_PROTECTED) &&
+        (!require_protection || (control & SE_DACL_PROTECTED)) &&
         GetSecurityDescriptorDacl(descriptor, &present, &acl, &ignored) && present && acl &&
         acl->AceCount == 1 && GetAce(acl, 0, (void **)&ace) &&
-        ace->Header.AceType == ACCESS_ALLOWED_ACE_TYPE && EqualSid(&ace->SidStart, user))
+        ace->Header.AceType == ACCESS_ALLOWED_ACE_TYPE && EqualSid(&ace->SidStart, user) &&
+        !(ace->Header.AceFlags & INHERIT_ONLY_ACE) &&
+        (!directory || (ace->Header.AceFlags & (OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE)) ==
+                       (OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE)))
         okay = 1;
     free(descriptor);
     return okay;
@@ -385,10 +389,10 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
         DWORD attrs = GetFileAttributesW(target.path), reason = GetLastError();
         if (attrs != INVALID_FILE_ATTRIBUTES || reason != ERROR_FILE_NOT_FOUND) goto done;
     }
-    if (!private_policy(&policy)) goto done;
+    if (!private_policy(&policy, 0)) goto done;
     file = create_sibling(target.parent, GENERIC_WRITE | DELETE | FILE_READ_ATTRIBUTES | READ_CONTROL | WRITE_DAC,
                           &policy.attributes);
-    if (failed(file) || !ordinary(file, &current) || !owner_only_handle(file, policy.user->User.Sid)) goto done;
+    if (failed(file) || !ordinary(file, &current) || !owner_only_handle(file, policy.user->User.Sid, 1, 0)) goto done;
     if (opts->fresh) {
         /* An empty normal sibling supplies the destination's actual default
          * security descriptor, including non-propagating direct-child rules. */
@@ -432,5 +436,133 @@ done:
     free(policy.acl);
     free(policy.user);
     drop_target(&target);
+    return result;
+}
+
+static void free_policy(struct owner_only *policy) {
+    free(policy->acl);
+    free(policy->user);
+}
+
+static HANDLE journal_directory(const char *root, int create, struct bridge_win_target *target, int *state) {
+    HANDLE dir = INVALID_HANDLE_VALUE;
+    BY_HANDLE_FILE_INFORMATION info;
+    struct owner_only policy = {0};
+    int ready = bridge_atomic_kind(root, ".bridge");
+    *state = -1;
+    if (ready == 0) {
+        if (!create) {
+            *state = 0;
+            return INVALID_HANDLE_VALUE;
+        }
+        if (bridge_atomic_mkdir(root, ".bridge") != 0) return INVALID_HANDLE_VALUE;
+    } else if (ready != 2) return INVALID_HANDLE_VALUE;
+    if (prepare_target(root, ".bridge/log", target) != 0) return INVALID_HANDLE_VALUE;
+    const DWORD inherit = OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE;
+    if (!private_policy(&policy, inherit)) goto done;
+    dir = CreateFileW(target->path, FILE_READ_ATTRIBUTES | READ_CONTROL, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                      NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (failed(dir) && GetLastError() == ERROR_FILE_NOT_FOUND) {
+        if (!create) {
+            *state = 0;
+            goto done;
+        }
+        if (!CreateDirectoryW(target->path, &policy.attributes) && GetLastError() != ERROR_ALREADY_EXISTS) goto done;
+        dir = CreateFileW(target->path, FILE_READ_ATTRIBUTES | READ_CONTROL, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                          NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    }
+    if (!failed(dir) && GetFileInformationByHandle(dir, &info) &&
+        (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
+        !(info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
+        owner_only_handle(dir, policy.user->User.Sid, 1, 1)) *state = 1;
+done:
+    free_policy(&policy);
+    if (*state != 1) {
+        if (!failed(dir)) CloseHandle(dir);
+        drop_target(target);
+        return INVALID_HANDLE_VALUE;
+    }
+    return dir;
+}
+
+int bridge_log_private(const char *root, int create) {
+    struct bridge_win_target target;
+    int state;
+    HANDLE dir = journal_directory(root, create, &target, &state);
+    if (state == 1) {
+        CloseHandle(dir);
+        drop_target(&target);
+    }
+    return state;
+}
+
+int bridge_log_find(const char *root, struct bridge_log_selection *view) {
+    struct bridge_win_target target;
+    int state, result = -1;
+    HANDLE dir = journal_directory(root, 0, &target, &state);
+    if (state != 1) return state == 0 ? 0 : -1;
+    wchar_t *pattern = join(target.path, L"*");
+    if (pattern) {
+        WIN32_FIND_DATAW entry;
+        HANDLE files = FindFirstFileW(pattern, &entry);
+        if (!failed(files)) {
+            do {
+                char name[BRIDGE_LOG_NAME_CAP] = {0};
+                if (wcslen(entry.cFileName) == BRIDGE_LOG_NAME_LENGTH) {
+                    for (size_t i = 0; i < BRIDGE_LOG_NAME_LENGTH; ++i)
+                        name[i] = entry.cFileName[i] <= 127 ? (char)entry.cFileName[i] : '?';
+                }
+                if (bridge_log_select(view, name) != 0) goto stop;
+            } while (FindNextFileW(files, &entry));
+            if (GetLastError() == ERROR_NO_MORE_FILES) result = 0;
+stop:
+            FindClose(files);
+        } else if (GetLastError() == ERROR_FILE_NOT_FOUND) result = 0;
+        free(pattern);
+    }
+    CloseHandle(dir);
+    drop_target(&target);
+    return result;
+}
+
+int bridge_log_read(const char *root, const char *entry, char *out, size_t limit, size_t *size) {
+    struct bridge_win_target target;
+    struct owner_only policy = {0};
+    BY_HANDLE_FILE_INFORMATION info;
+    wchar_t *wide = NULL, *path = NULL;
+    HANDLE dir, file = INVALID_HANDLE_VALUE;
+    int state, result = -1;
+    size_t used = 0;
+    uint64_t expected;
+    DWORD trailing;
+    char extra;
+    if (!bridge_log_name_ok(entry)) return -1;
+    dir = journal_directory(root, 0, &target, &state);
+    if (state != 1) return -1;
+    wide = wide_utf8(entry);
+    path = wide ? join(target.path, wide) : NULL;
+    if (!path || !private_policy(&policy, 0)) goto done;
+    file = CreateFileW(path, GENERIC_READ | READ_CONTROL, FILE_SHARE_READ,
+                       NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (failed(file) || !ordinary(file, &info) ||
+        !owner_only_handle(file, policy.user->User.Sid, 0, 0)) goto done;
+    expected = ((uint64_t)info.nFileSizeHigh << 32) | info.nFileSizeLow;
+    if (expected > limit) goto done;
+    while (used < expected) {
+        DWORD count, wanted = (DWORD)(expected - used);
+        if (!ReadFile(file, out + used, wanted, &count, NULL) || !count) goto done;
+        used += count;
+    }
+    if (ReadFile(file, &extra, 1, &trailing, NULL) && trailing == 0) {
+        *size = used;
+        result = 0;
+    }
+done:
+    if (!failed(file)) CloseHandle(file);
+    CloseHandle(dir);
+    drop_target(&target);
+    free_policy(&policy);
+    free(wide);
+    free(path);
     return result;
 }

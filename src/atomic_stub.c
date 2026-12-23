@@ -1,4 +1,5 @@
 #include "atomic_write.h"
+#include "log_local.h"
 
 /* Unsupported filesystems/platforms must not silently truncate live files. */
 int bridge_atomic_write(const char *root, const char *relative, const char *bytes,
@@ -14,5 +15,18 @@ int bridge_atomic_mkdir(const char *root, const char *relative) {
 
 int bridge_atomic_kind(const char *root, const char *relative) {
     (void)root; (void)relative;
+    return -1;
+}
+
+int bridge_log_private(const char *root, int create) {
+    (void)root; (void)create;
+    return -1;
+}
+int bridge_log_find(const char *root, struct bridge_log_selection *view) {
+    (void)root; (void)view;
+    return -1;
+}
+int bridge_log_read(const char *root, const char *entry, char *out, size_t limit, size_t *size) {
+    (void)root; (void)entry; (void)out; (void)limit; (void)size;
     return -1;
 }
