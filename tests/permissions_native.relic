@@ -26,3 +26,14 @@ if permissions.supported()
         refused = true
     if not refused
         fail("native walk followed an intermediate symlink")
+    # 0641 = user read/write, group read, other execute.
+    if permissions.mode(base + "/dir/file") != 417
+        fail("native mode must return all and only the ordinary rwx bits")
+    for name in ["dir", "link", "dangling", "absent"]
+        let invalid = false
+        try
+            permissions.mode(base + "/" + name)
+        catch e
+            invalid = true
+        if not invalid
+            fail("native file mode accepted a non-regular path")

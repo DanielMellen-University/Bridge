@@ -111,6 +111,15 @@ static int path_kind(rl_ctx *cx, rl_value args, rl_value *out) {
     *out = rl_str_new(kind, strlen(kind));
     return RL_OK;
 }
+static int path_mode(rl_ctx *cx, rl_value args, rl_value *out) {
+    const rl_str *path = path_arg(cx, args);
+    struct stat st;
+    if (!path) return RL_ERR;
+    if (inspect_path(path, &st) != 0 || !S_ISREG(st.st_mode))
+        return rl_fail(cx, "cannot read ordinary permissions of a non-regular file");
+    *out = rl_int((long long)(st.st_mode & 0777));
+    return RL_OK;
+}
 #endif
 
 static int bridge_host_call(rl_ctx *cx, rl_fun *self, int argc,
@@ -131,6 +140,13 @@ static int bridge_host_call(rl_ctx *cx, rl_fun *self, int argc,
     if (argc == 2 && named(argv[0], "bridge_permissions_kind")) {
 #if defined(BRIDGE_POSIX_MODES)
         return path_kind(cx, argv[1], out);
+#else
+        return rl_fail(cx, "file permissions are unsupported");
+#endif
+    }
+    if (argc == 2 && named(argv[0], "bridge_permissions_mode")) {
+#if defined(BRIDGE_POSIX_MODES)
+        return path_mode(cx, argv[1], out);
 #else
         return rl_fail(cx, "file permissions are unsupported");
 #endif

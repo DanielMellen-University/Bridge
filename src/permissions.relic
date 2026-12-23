@@ -3,3 +3,6 @@ fun supported() = host_call("bridge_permissions_supported", [])
 
 # Native kind inspection never dereferences a symbolic link.
 fun kind(path) = host_call("bridge_permissions_kind", [path])
+
+# Return only the nine POSIX read/write/execute bits of a regular file.
+fun mode(path) = host_call("bridge_permissions_mode", [path])
