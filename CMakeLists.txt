@@ -48,7 +48,8 @@ relic_add_program(bridge_permissions_native tests/permissions_native.relic
           "${CMAKE_CURRENT_SOURCE_DIR}/src/ignore.relic"
           "${CMAKE_CURRENT_SOURCE_DIR}/src/compare.relic"
           "${CMAKE_CURRENT_SOURCE_DIR}/src/report.relic"
-          "${CMAKE_CURRENT_SOURCE_DIR}/src/plan.relic")
+          "${CMAKE_CURRENT_SOURCE_DIR}/src/plan.relic"
+          "${CMAKE_CURRENT_SOURCE_DIR}/src/apply.relic")
 bridge_use_permission_host(bridge_permissions_native)
 set(bridge_permissions_platform unsupported)
 if(UNIX)

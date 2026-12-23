@@ -4,6 +4,7 @@ use ../src/ignore
 use ../src/compare
 use ../src/report
 use ../src/plan
+use ../src/apply
 use std/os
 
 let platform = os.args()[0]
@@ -173,3 +174,9 @@ if permissions.supported()
         fail("copy preview must disclose the new file mode")
     if report.preview_summary(actions) != "preview: 0 to copy, 0 to update, 0 folders to create, 1 mode-only (nothing changed)"
         fail("mode-only preview must not report nothing to do")
+    let failed = []
+    if apply.apply(left, right, actions, failed, true) != 1 or len(failed) != 0
+        fail("applying a mode-only plan did not finish")
+    let target = right + "/keep.txt"
+    if permissions.mode(target) != 416 or permissions.read(target) != "same bytes"
+        fail("mode-only plan must preserve bytes")
