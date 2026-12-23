@@ -8,6 +8,7 @@
 #include "atomic_path.h"
 #include "atomic_write.h"
 #include "log_local.h"
+#include "conflict_vault.h"
 #include "two_way_native.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -704,6 +705,46 @@ done:
         return INVALID_HANDLE_VALUE;
     }
     return dir;
+}
+
+int bridge_conflict_private(const char *root, int create) {
+    struct bridge_win_target log_path, target;
+    struct owner_only policy = {0};
+    int state = -1, result = -1;
+    HANDLE log = journal_directory(root, create, &log_path, &state);
+    HANDLE vault = INVALID_HANDLE_VALUE;
+    if (state != 1) return state;
+    if (prepare_target(root, BRIDGE_CONFLICT_DIR, &target) != 0) goto done_log;
+    const DWORD access = FILE_READ_ATTRIBUTES | READ_CONTROL;
+    const DWORD share = FILE_SHARE_READ | FILE_SHARE_WRITE;
+    const DWORD flags = FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT;
+    vault = CreateFileW(target.path, access, share, NULL, OPEN_EXISTING, flags, NULL);
+    if (failed(vault) && GetLastError() == ERROR_FILE_NOT_FOUND) {
+        if (!create) {
+            result = 0;
+            goto done_target;
+        }
+        const DWORD inherit = OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE;
+        if (!private_policy(&policy, inherit, 1) ||
+            (!CreateDirectoryW(target.path, &policy.attributes) && GetLastError() != ERROR_ALREADY_EXISTS))
+            goto done_target;
+        vault = CreateFileW(target.path, access, share, NULL, OPEN_EXISTING, flags, NULL);
+    }
+    if (!failed(vault)) {
+        BY_HANDLE_FILE_INFORMATION info;
+        if (!policy.user && !private_policy(&policy, 0, 0)) goto done_target;
+        if (GetFileInformationByHandle(vault, &info) && (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
+            !(info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
+            owner_only_handle(vault, policy.user->User.Sid, 1, 1, 1)) result = 1;
+    }
+done_target:
+    if (!failed(vault)) CloseHandle(vault);
+    free_policy(&policy);
+    drop_target(&target);
+done_log:
+    CloseHandle(log);
+    drop_target(&log_path);
+    return result;
 }
 
 int bridge_log_private(const char *root, int create) {
