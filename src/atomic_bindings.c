@@ -1,6 +1,9 @@
 #include "relic.h"
 #include "atomic_write.h"
 #include <string.h>
+#if defined(BRIDGE_TEST_ATOMIC_ABORT)
+#include <stdlib.h>
+#endif
 
 static const rl_list *arguments(rl_value args, size_t count) {
     const rl_list *list;
@@ -27,6 +30,17 @@ int bridge_atomic_host_mkdir(rl_ctx *cx, rl_value args, rl_value *out) {
     return RL_OK;
 }
 
+#if defined(BRIDGE_TEST_ATOMIC_ABORT)
+/* Only the standalone CTest fixture can stop itself at this hook. */
+static void stop_at_phase(const char *phase, void *cookie) {
+    const char *selected = getenv("BRIDGE_TEST_INTERRUPT");
+    const char *scope = *(const int *)cookie ? "record-" : "data-";
+    const size_t len = strlen(scope);
+    if (selected && strncmp(selected, scope, len) == 0 && strcmp(selected + len, phase) == 0)
+        _Exit(97);
+}
+#endif
+
 int bridge_atomic_host_write(rl_ctx *cx, rl_value args, rl_value *out) {
     const rl_list *list = arguments(args, 6);
     const char *root, *relative;
@@ -40,6 +54,11 @@ int bridge_atomic_host_write(rl_ctx *cx, rl_value args, rl_value *out) {
     bytes = (const rl_str *)list->items[2].u.o;
     options.mode = (int)list->items[3].u.i;
     options.fresh = list->items[4].u.b;
+#if defined(BRIDGE_TEST_ATOMIC_ABORT)
+    int is_record = list->items[5].u.b;
+    options.checkpoint = stop_at_phase;
+    options.cookie = &is_record;
+#endif
     if (bridge_atomic_write(root, relative, bytes->data, bytes->len, &options) != 0)
         return rl_fail(cx, "cannot safely publish destination bytes");
     *out = rl_none();

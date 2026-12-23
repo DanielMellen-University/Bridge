@@ -130,3 +130,17 @@ if(BRIDGE_POSIX_MODES_AVAILABLE OR WIN32)
       -DTMP=${CMAKE_CURRENT_BINARY_DIR}/atomic-file
       -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/atomic_file.cmake)
 endif()
+
+if(BRIDGE_POSIX_MODES_AVAILABLE OR WIN32)
+  # This separately linked fixture shares the actual CLI and can stop
+  # immediately at known write points. The shipped executable cannot.
+  relic_add_program(bridge_interrupt_fixture src/main.relic)
+  bridge_use_permission_host(bridge_interrupt_fixture)
+  target_compile_definitions(bridge_interrupt_fixture PRIVATE BRIDGE_TEST_ATOMIC_ABORT=1)
+  add_test(NAME bridge_atomic_interrupt
+    COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge>
+      -DINTERRUPT=$<TARGET_FILE:bridge_interrupt_fixture>
+      -DTMP=${CMAKE_CURRENT_BINARY_DIR}/atomic-interrupt
+      -DPOSIX_MODES=${BRIDGE_POSIX_MODES_AVAILABLE}
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/atomic_interrupt.cmake)
+endif()
