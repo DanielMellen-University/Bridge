@@ -7,6 +7,8 @@
 #endif
 #include "atomic_write.h"
 #include "atomic_stage.h"
+#include "log_local.h"
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -304,4 +306,45 @@ close_parent:
 free_copy:
     free(copy);
     return result;
+}
+
+/* The owner-private log stays below the already reserved destination state
+ * directory. Every stage of this walk is no-follow, including creation. */
+static int log_directory(const char *root, int create, int *missing) {
+    int dest = open_root(root), state = -1, log = -1;
+    struct stat st;
+    *missing = 0;
+    if (dest < 0) return -1;
+    state = openat(dest, ".bridge", dir_flags);
+    if (state < 0 && errno == ENOENT && create) {
+        if (mkdirat(dest, ".bridge", 0777) == 0 || errno == EEXIST)
+            state = openat(dest, ".bridge", dir_flags);
+    }
+    if (state < 0) {
+        *missing = !create && errno == ENOENT;
+        goto done;
+    }
+    log = openat(state, "log", dir_flags);
+    if (log < 0 && errno == ENOENT && create) {
+        if (mkdirat(state, "log", 0700) == 0 || errno == EEXIST)
+            log = openat(state, "log", dir_flags);
+    }
+    if (log < 0) {
+        *missing = !create && errno == ENOENT;
+    } else if (fstat(log, &st) != 0 || !S_ISDIR(st.st_mode) ||
+               st.st_uid != geteuid() || (st.st_mode & 077) || protected_acl(log)) {
+        close(log);
+        log = -1;
+    }
+done:
+    if (state >= 0) close(state);
+    close(dest);
+    return log;
+}
+
+int bridge_log_private(const char *root, int create) {
+    int missing, dir = log_directory(root, create, &missing);
+    if (dir < 0) return missing ? 0 : -1;
+    close(dir);
+    return 1;
 }

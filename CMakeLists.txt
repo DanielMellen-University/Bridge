@@ -170,3 +170,13 @@ add_test(NAME bridge_log_record COMMAND bridge_log_record)
 add_executable(bridge_log_clock tests/log_clock.c src/log_clock.c src/log_name.c)
 target_include_directories(bridge_log_clock PRIVATE src)
 add_test(NAME bridge_log_clock COMMAND bridge_log_clock)
+
+if(BRIDGE_POSIX_MODES_AVAILABLE)
+  add_executable(bridge_log_disk_posix tests/log_disk_posix.c ${BRIDGE_ATOMIC_FILES})
+  target_include_directories(bridge_log_disk_posix PRIVATE src)
+  target_compile_definitions(bridge_log_disk_posix PRIVATE BRIDGE_POSIX_MODES=1)
+  add_test(NAME bridge_log_disk_posix
+    COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge_log_disk_posix>
+      -DTMP=${CMAKE_CURRENT_BINARY_DIR}/journal-posix
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/atomic_file.cmake)
+endif()
