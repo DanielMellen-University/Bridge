@@ -1,7 +1,6 @@
 # Explicit local bidirectional sync; default one-way behavior is untouched.
 use std/strings
 use std/maps
-use ignore
 use atomic
 use record
 use journal
@@ -52,7 +51,7 @@ fun path_problem(a, left_root, right_root, left, right)
 fun usable_baseline(states, rules)
     let usable = {}
     for path in states
-        if not ignore.matches(rules, path)
+        if not two_way_scan.excluded(rules, path)
             usable[path] = states[path]
     return usable
 
@@ -187,7 +186,7 @@ fun completed_state(left, right, rules, proposal)
         if path not in expected
             fail("new path appeared during verification: " + two_way_record.show_path(path))
     for path in proposal.baseline.states
-        if ignore.matches(rules, path)
+        if two_way_scan.excluded(rules, path)
             l.states[path] = proposal.baseline.states[path]
     return l.states
 

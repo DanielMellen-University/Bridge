@@ -8,6 +8,18 @@ use two_way_io
 use two_way_plan
 use two_way_record
 
+# The live walk prunes a selected directory before it sees any
+# descendants. Apply that same selection to paths in stored state.
+fun excluded(rules, path)
+    if len(rules) == 0
+        return false
+    if ignore.matches(rules, path)
+        return true
+    for ancestor in two_way_plan.parents(path)
+        if ignore.matches(rules, ancestor)
+            return true
+    return false
+
 fun state(root, path, kind)
     if kind == "missing"
         return two_way_plan.absent()
