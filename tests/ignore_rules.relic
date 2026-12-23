@@ -21,3 +21,7 @@ expect("no suffix match", match(["docs/skip.txt"], "other/docs/skip.txt"), false
 expect("nested bare name", match(["cache/"], "a/cache"), true)
 expect("rooted single segment", match(["/cache"], "a/cache"), false)
 expect("rooted root entry", match(["/cache"], "cache"), true)
+expect("star zero characters", match(["*.tmp"], ".tmp"), true)
+expect("star nested basename", match(["*.tmp"], "a/file.tmp"), true)
+expect("star cannot cross a separator", match(["a/*.tmp"], "a/b/file.tmp"), false)
+expect("fall back to last star", match(["a*b*c"], "abbbbc"), true)

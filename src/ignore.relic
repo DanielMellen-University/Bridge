@@ -13,14 +13,50 @@ fun compile(rule)
         path = slice(path, 0, len(path) - 1)
     return {pattern: path, basename: not rooted and not strings.contains(path, "/")}
 
+# A single star matches zero or more characters inside one segment.
+# Keep the most recent star as a fallback instead of recursive backtracking.
+fun segment(pattern, name)
+    let p = 0
+    let n = 0
+    let star = -1
+    let next_name = 0
+    while n < len(name)
+        if p < len(pattern) and pattern[p] != "*" and pattern[p] == name[n]
+            p = p + 1
+            n = n + 1
+        else if p < len(pattern) and pattern[p] == "*"
+            star = p
+            p = p + 1
+            next_name = n
+        else if star >= 0
+            next_name = next_name + 1
+            n = next_name
+            p = star + 1
+        else
+            return false
+    while p < len(pattern) and pattern[p] == "*"
+        p = p + 1
+    return p == len(pattern)
+
+fun rooted_pattern(pattern, parts)
+    let rules = strings.split(pattern, "/")
+    if len(rules) != len(parts)
+        return false
+    let i = 0
+    while i < len(rules)
+        if not segment(rules[i], parts[i])
+            return false
+        i = i + 1
+    return true
+
 fun matches(rules, path)
     if len(rules) == 0
         return false
     let pieces = strings.split(path, "/")
     let name = pieces[len(pieces) - 1]
     for rule in rules
-        if rule.basename and rule.pattern == name
+        if rule.basename and segment(rule.pattern, name)
             return true
-        if not rule.basename and rule.pattern == path
+        if not rule.basename and rooted_pattern(rule.pattern, pieces)
             return true
     return false
