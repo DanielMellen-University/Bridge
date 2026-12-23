@@ -37,6 +37,12 @@ comparison or included in the copy plan; false type conflicts are avoided.
 Future last-sync/deletion handling should apply the same selection before
 interpreting a previously recorded path's absence as a removal.
 
+Before sync or preview proceeds with active rules, it checks new files and
+folders against native destination lookup. A logically new spelling that
+already resolves may alias an ignored destination path, particularly on
+case-insensitive filesystems. The whole plan stops before any write. This
+is a preflight check, not a guarantee against concurrent changes.
+
 A single-segment wildcard uses an iterative matcher that tracks the latest
 star. A whole `**` component uses a row of reachable path prefixes, so it does
 not recursively expand all possible depth splits. Pattern matching observes

@@ -142,6 +142,13 @@ fun run_sync(rest)
             eprint("bridge: conflict at {a.path}: a file on one side and a folder on the other")
         eprint("bridge: sync stopped and copied nothing")
         os.exit(1)
+    if len(options.rules) > 0 and not dest_missing
+        let occupied = apply.occupied_new_paths(dest, actions)
+        if len(occupied) > 0
+            for p in occupied
+                eprint("bridge: new destination path '{p}' already exists under filesystem lookup")
+            eprint("bridge: sync stopped and copied nothing")
+            os.exit(1)
     let unreadable = []
     apply.readable(source, actions, unreadable)
     if len(unreadable) > 0

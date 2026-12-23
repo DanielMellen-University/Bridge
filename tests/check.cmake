@@ -465,4 +465,29 @@ expect(ignore_preview_first 0 "preview: nothing to copy (nothing changed)\n" "" 
 expect(ignore_preview_second 0 "preview: nothing to copy (nothing changed)\n" "" sync --ignore skip.txt --dry-run ignore_scan_left ignore_scan_right)
 expect_text(ignore_preview_stays_read_only ignore_scan_right/skip.txt "right bytes")
 
+# A source spelling that survives a case-sensitive ignore rule must not
+# overwrite a differently cased excluded destination alias or write into
+# an aliased excluded folder on a case-insensitive filesystem.
+put(ignore_case_s/A-earlier.txt "new")
+put(ignore_case_s/LOCKED.txt "replace")
+put(ignore_case_s/PROTECTED/fresh.txt "new child")
+put(ignore_case_d/locked.txt "keep")
+put(ignore_case_d/protected/original.txt "keep child")
+if(EXISTS "${TMP}/ignore_case_d/LOCKED.txt")
+  set(ignore_case_error "bridge: new destination path 'LOCKED.txt' already exists under filesystem lookup\nbridge: new destination path 'PROTECTED' already exists under filesystem lookup\nbridge: sync stopped and copied nothing\n")
+  expect(ignore_case_preview_rejects_alias 1 "" "${ignore_case_error}" sync --preview --ignore locked.txt --ignore protected/ ignore_case_s ignore_case_d)
+  expect(ignore_case_sync_rejects_alias 1 "" "${ignore_case_error}" sync --ignore locked.txt --ignore protected/ ignore_case_s ignore_case_d)
+  expect_missing(ignore_case_unrelated_not_copied ignore_case_d/A-earlier.txt)
+  expect_missing(ignore_case_child_not_copied ignore_case_d/protected/fresh.txt)
+else()
+  set(ignore_case_distinct_plan "copy          A-earlier.txt\ncopy          LOCKED.txt\nmkdir         PROTECTED/\ncopy          PROTECTED/fresh.txt\n")
+  expect(ignore_case_preview_allows_distinct_paths 0 "${ignore_case_distinct_plan}preview: 3 to copy, 0 to update, 1 folder to create (nothing changed)\n" "" sync --preview --ignore locked.txt --ignore protected/ ignore_case_s ignore_case_d)
+  expect_missing(ignore_case_preview_no_write ignore_case_d/A-earlier.txt)
+  expect(ignore_case_sync_allows_distinct_paths 0 "${ignore_case_distinct_plan}synced: 3 copied, 0 updated, 1 folder created\n" "" sync --ignore locked.txt --ignore protected/ ignore_case_s ignore_case_d)
+  expect_text(ignore_case_distinct_file_copied ignore_case_d/LOCKED.txt "replace")
+  expect_text(ignore_case_distinct_child_copied ignore_case_d/PROTECTED/fresh.txt "new child")
+endif()
+expect_text(ignore_case_excluded_file_untouched ignore_case_d/locked.txt "keep")
+expect_text(ignore_case_excluded_child_untouched ignore_case_d/protected/original.txt "keep child")
+
 message(STATUS "bridge checks passed: ${checks}")

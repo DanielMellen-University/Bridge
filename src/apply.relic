@@ -28,6 +28,17 @@ fun apply(source_root, dest_root, actions, failures)
             append(failures, a.shown)
     return done
 
+# The filtered directory walk classifies new paths by listed spelling,
+# but writes use native filesystem lookup. Refuse a logically new target
+# that already resolves on disk, including a directory whose spelling
+# aliases an excluded subtree on a case-insensitive volume.
+fun occupied_new_paths(dest_root, actions)
+    let occupied = []
+    for a in actions
+        if (a.kind == "mkdir" or a.kind == "copy") and files.exists(scan.join(dest_root, a.path))
+            append(occupied, a.path)
+    return occupied
+
 # Check that every file the plan copies can be read, before anything is
 # written. Unreadable paths are added to unreadable.
 fun readable(source_root, actions, unreadable)

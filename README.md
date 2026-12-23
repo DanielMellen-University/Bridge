@@ -122,15 +122,17 @@ any changes. No ignore file is loaded implicitly.
   the two folders.
 
 Ignored paths are not compared, copied or changed. Existing destination
-files at those paths are left alone. See [Design](DESIGN.md#ignore-rules)
-for how the walk enforces this.
+files at those paths are left alone. With ignore rules active, sync and
+preview stop before writing if a planned new destination path already
+resolves on disk, such as through case-insensitive lookup. See
+[Design](DESIGN.md#ignore-rules) for how the walk enforces this.
 
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
 | 0 | the folders are the same, sync finished, or help or version was printed |
-| 1 | scan found differences, sync stopped on a conflict, or preview found a conflict |
+| 1 | scan found differences, or sync/preview stopped on a conflict or an already occupied new destination path |
 | 2 | wrong command or arguments |
 | 3 | a folder is missing or not a folder, a path could not be read, or sync could not write a file |
 
