@@ -215,22 +215,47 @@ fun apply_action(left, right, a)
     if status != "ok"
         fail("file publication returned " + status)
 
+fun log_result(left, right, outcome, completed)
+    let problem = journal.append_entry(left, right, false, outcome, completed, true)
+    if problem != "" and len(completed) > 0
+        eprint("bridge: completed changes may be missing from the private operation log: " + problem)
+
 fun apply_proposal(left, right, rules, proposal)
+    if len(proposal.actions) > 4096
+        fail("two-way plan exceeds the bounded operation journal; nothing was changed")
     two_way_io.prepare(right)
-    let completed = 0
+    let completed = []
     for a in two_way_plan.ordered(proposal.actions)
         try
             ensure_pair(left, right, proposal.pair)
             apply_action(left, right, a)
-            completed = completed + 1
+            append(completed, {kind: a.kind, path: a.path})
         catch e
-            fail("after " + str(completed) + " completed changes, could not apply " + two_way_record.show_path(a.path) + ": " + e.message + "; previous baseline kept")
-    let states = completed_state(left, right, rules, proposal)
-    let text = two_way_state.encoded(proposal.pair, states)
-    let result = two_way_state.publish(right, text, proposal.baseline.text)
+            log_result(left, right, "incomplete", completed)
+            fail("after " + str(len(completed)) + " completed changes, could not apply " + two_way_record.show_path(a.path) + ": " + e.message + "; previous baseline kept")
+    let text = ""
+    try
+        let states = completed_state(left, right, rules, proposal)
+        text = two_way_state.encoded(proposal.pair, states)
+    catch e
+        log_result(left, right, "verify-error", completed)
+        fail(e.message + "; previous baseline kept")
+    let result = ""
+    try
+        result = two_way_state.publish(right, text, proposal.baseline.text)
+    catch e
+        log_result(left, right, "baseline-error", completed)
+        fail("all actions finished but the last sync could not be recorded")
+    if result == "published-uncertain"
+        log_result(left, right, "baseline-uncertain", completed)
+        fail("baseline publication could not confirm durability; recheck both folders before resuming")
     if result != "ok"
+        log_result(left, right, "baseline-error", completed)
         fail("all actions finished but recording the last sync returned " + result)
-    print(str(completed) + " two-way changes completed and verified")
+    let issue = journal.append_entry(left, right, false, "complete", completed, true)
+    if issue != ""
+        fail("verified sync completed, but the private journal could not be confirmed: " + issue)
+    print(str(len(completed)) + " two-way changes completed and verified")
     return 0
 
 fun run(left, right, rules, preview, allow_delete)
