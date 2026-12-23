@@ -355,4 +355,11 @@ expect_missing(preview_matches_sync pm_d/a.txt)
 expect(preview_then_sync 0 "copy          a.txt\nupdate        b.txt\nsynced: 1 copied, 1 updated, 0 folders created\n" "" sync pm_s pm_d)
 expect(preview_after_sync 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview pm_s pm_d)
 
+
+# A repeated preview flag is accepted, and preview ignores dest-only files.
+expect(preview_repeated_flag 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview --preview pm_s pm_d)
+put(pm_d/extra.txt "extra\n")
+expect(preview_dest_only 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview pm_s pm_d)
+expect_text(preview_dest_only pm_d/extra.txt "extra\n")
+
 message(STATUS "bridge checks passed: ${checks}")
