@@ -7,6 +7,7 @@ use compare
 use report
 use plan
 use apply
+use record
 use std/lists
 use std/strings
 use std/files
@@ -155,6 +156,11 @@ fun run_sync(rest)
         append(errors, "source: " + p)
     for p in d.errors
         append(errors, "dest: " + p)
+    let last = record.load(dest, dest_missing, with_modes)
+    if last.status == "damaged"
+        eprint("bridge: last-sync record '{record.record_path(dest)}' is damaged: {last.problem}")
+        eprint("bridge: nothing was changed; delete that file to treat the next sync as a first sync")
+        os.exit(3)
     let rows = compare.compare(source, dest, s, d, errors, with_modes)
     if len(errors) > 0
         for p in lists.sort(errors)

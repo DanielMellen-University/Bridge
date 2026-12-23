@@ -386,3 +386,64 @@ fun post_entries(left_states, right_states)
             right = left
         append(entries, {path: path, left: left, right: right})
     return entries
+
+# The record lives in the dest folder, in the reserved state folder,
+# so it travels with the dest and the source is never written to.
+let RECORD_DIR = ".bridge"
+let RECORD_NAME = "last-sync.txt"
+let TEMP_NAME = "last-sync.txt.tmp"
+
+fun dir_path(dest)
+    return scan.join(dest, RECORD_DIR)
+
+fun record_path(dest)
+    return scan.join(scan.join(dest, RECORD_DIR), RECORD_NAME)
+
+fun temp_path(dest)
+    return scan.join(scan.join(dest, RECORD_DIR), TEMP_NAME)
+
+# Load the record from dest. Returns {status, entries, problem, text}
+# with status "missing" (no record yet: a first sync), "ok", or
+# "damaged" with a human-readable problem. A state folder or record
+# path occupied by the wrong kind of thing is damaged, not missing,
+# because the sync could not store a record there either. In
+# permission mode the checks never follow a link.
+fun load(dest, dest_missing, with_modes)
+    let missing = {status: "missing", entries: {}, problem: "", text: ""}
+    if dest_missing
+        return missing
+    let folder = dir_path(dest)
+    let path = record_path(dest)
+    let text = ""
+    if with_modes
+        try
+            let folder_kind = permissions.kind(folder)
+            if folder_kind == "missing"
+                return missing
+            if folder_kind != "dir"
+                return {status: "damaged", entries: {}, problem: "'.bridge' in the dest folder is not a real folder", text: ""}
+            let kind = permissions.kind(path)
+            if kind == "missing"
+                return missing
+            if kind != "file"
+                return {status: "damaged", entries: {}, problem: "the record is not a regular file", text: ""}
+            text = permissions.read(path)
+        catch e
+            return {status: "damaged", entries: {}, problem: "the record cannot be read", text: ""}
+    else
+        if not files.exists(folder)
+            return missing
+        if not files.is_dir(folder)
+            return {status: "damaged", entries: {}, problem: "'.bridge' in the dest folder is not a folder", text: ""}
+        if not files.exists(path)
+            return missing
+        if files.is_dir(path)
+            return {status: "damaged", entries: {}, problem: "the record is a folder", text: ""}
+        try
+            text = files.read(path)
+        catch e
+            return {status: "damaged", entries: {}, problem: "the record cannot be read", text: ""}
+    let decoded = decode(text)
+    if decoded.problem != ""
+        return {status: "damaged", entries: {}, problem: decoded.problem, text: text}
+    return {status: "ok", entries: decoded.entries, problem: "", text: text}

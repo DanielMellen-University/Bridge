@@ -577,4 +577,31 @@ if(POSIX_MODES)
   expect(permission_dest_link_refused 3 "" "bridge: dest path 'permission_dest_link' is not a real folder\n" sync --permissions --ignore link permission_unsafe_s permission_dest_link)
 endif()
 
+# ------------------------------------------------------- last-sync record
+
+# A damaged record stops sync and preview before anything is copied,
+# and says how to recover.
+file(MAKE_DIRECTORY "${TMP}/ls_s" "${TMP}/ls_d/.bridge")
+put(ls_s/new.txt "new\n")
+put(ls_d/keep.txt "keep\n")
+put(ls_d/.bridge/last-sync.txt "not a record\n")
+set(ls_damaged "bridge: last-sync record 'ls_d/.bridge/last-sync.txt' is damaged: record is truncated\nbridge: nothing was changed; delete that file to treat the next sync as a first sync\n")
+expect(record_damaged_sync 3 "" "${ls_damaged}" sync ls_s ls_d)
+expect(record_damaged_preview 3 "" "${ls_damaged}" sync --preview ls_s ls_d)
+expect_missing(record_damaged_copied_nothing ls_d/new.txt)
+expect_text(record_damaged_left_alone ls_d/.bridge/last-sync.txt "not a record\n")
+
+# A state folder occupied by a file, or a record path occupied by a
+# folder, is damaged too, not a first sync.
+file(MAKE_DIRECTORY "${TMP}/ls_file_d")
+put(ls_file_d/.bridge "occupied")
+expect(record_folder_is_file 3 "" "bridge: last-sync record 'ls_file_d/.bridge/last-sync.txt' is damaged: '.bridge' in the dest folder is not a folder\nbridge: nothing was changed; delete that file to treat the next sync as a first sync\n" sync ls_s ls_file_d)
+file(MAKE_DIRECTORY "${TMP}/ls_dir_d/.bridge/last-sync.txt")
+expect(record_is_folder 3 "" "bridge: last-sync record 'ls_dir_d/.bridge/last-sync.txt' is damaged: the record is a folder\nbridge: nothing was changed; delete that file to treat the next sync as a first sync\n" sync ls_s ls_dir_d)
+
+# A well-formed empty record loads and the sync proceeds.
+put(ls_d/.bridge/last-sync.txt "bridge-last-sync 1\nchecksum 483e7b28\n")
+expect(record_empty_loads 0 "copy          new.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync ls_s ls_d)
+expect_text(record_empty_loads ls_d/new.txt "new\n")
+
 message(STATUS "bridge checks passed: ${checks}")
