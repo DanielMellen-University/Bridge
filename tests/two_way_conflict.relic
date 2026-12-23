@@ -56,3 +56,14 @@ expect("surviving side labelled", kept.entries[0].copies[0].side, "right")
 expect("left and right filenames are distinct", kept.entries[1].copies[0].name != kept.entries[1].copies[1].name, true)
 expect("unsupported type conflict gets no archive", len(kept.entries[2].copies), 0)
 expect("flat apply plan omits normal sync writes", len(kept.copies), 3)
+
+let needed = [{expected: "missing", item: {state: two_way_plan.regular(20, content_a)}},
+              {expected: "existing", item: {state: two_way_plan.regular(500, content_b)}},
+              {expected: "missing", item: {state: two_way_plan.regular(10, content_b)}}]
+expect("only new archive bytes are counted", two_way_conflict.new_bytes(needed, 30), 30)
+let excessive = false
+try
+    two_way_conflict.new_bytes(needed, 29)
+catch e
+    excessive = true
+expect("over-limit archive fails before apply", excessive, true)

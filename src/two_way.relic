@@ -287,6 +287,7 @@ fun preserve_conflicts(left, right, proposal, preview)
     two_way_conflict_store.validate_baseline(left, right, proposal)
     two_way_conflict_store.verify_originals(left, right, retention)
     let ordered = two_way_conflict_store.preflight(right, retention)
+    two_way_conflict.new_bytes(ordered, 1073741824)
     if two_way_io.conflict_vault(right, true) != "private"
         fail("cannot create or open the owner-private conflict archive")
     let completed = []

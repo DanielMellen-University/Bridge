@@ -53,3 +53,14 @@ fun plan(proposal, digest)
         for item in items
             append(copies, item)
     return {entries: entries, copies: copies}
+
+# Exclude reusable archives from a growth budget. This is a guard
+# against unexpectedly filling the selected volume, not a free-space guarantee.
+fun new_bytes(entries, limit)
+    let total = 0
+    for entry in entries
+        if entry.expected == "missing"
+            total = total + entry.item.state.size
+            if total > limit
+                fail("new conflict copies would exceed the archive size limit; no copies were written")
+    return total
