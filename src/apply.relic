@@ -62,3 +62,20 @@ fun readable(source_root, actions, unreadable, with_modes = false)
                     files.read(origin)
             catch e
                 append(unreadable, a.path)
+
+# Reject a whole permission-aware plan before preview/apply if it would
+# modify a protected inode or a logically new target already exists.
+fun permission_conflicts(dest_root, actions)
+    let blocked = []
+    for a in actions
+        if "protected" in a and a.protected
+            append(blocked, {path: a.path, reason: "destination has hard links or special bits"})
+        else if a.kind == "copy" or a.kind == "mkdir"
+            let kind = none
+            try
+                kind = permissions.kind(scan.join(dest_root, a.path))
+            catch e
+                kind = none
+            if kind != "missing"
+                append(blocked, {path: a.path, reason: "new destination is occupied or not safe to inspect"})
+    return blocked

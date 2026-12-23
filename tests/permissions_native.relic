@@ -180,3 +180,11 @@ if permissions.supported()
     let target = right + "/keep.txt"
     if permissions.mode(target) != 416 or permissions.read(target) != "same bytes"
         fail("mode-only plan must preserve bytes")
+    let blocked = apply.permission_conflicts(base, [
+        {kind: "copy", path: "dangling", protected: false},
+        {kind: "mkdir", path: "link/child"},
+        {kind: "chmod", path: "hard-alias", protected: true},
+        {kind: "copy", path: "not-yet-there", protected: false}
+    ])
+    if len(blocked) != 3 or blocked[0].path != "dangling" or blocked[1].path != "link/child" or blocked[2].path != "hard-alias"
+        fail("permission preflight must distinguish aliases, protected inodes, and missing destinations")
