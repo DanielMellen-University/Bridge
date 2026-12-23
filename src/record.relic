@@ -1,0 +1,50 @@
+# The last-sync record: what each path looked like on both sides after
+# the last successful sync, so the next sync can tell which side
+# changed a path and which side deleted it.
+#
+# Relic has no hash function and no modification times, so a file is
+# identified by its size and a content fingerprint. The fingerprint is
+# FNV-1a over 32 bits, fed three bytes per character (the code point,
+# low byte first), which covers binary contents as read. It is not a
+# security hash; the plan still compares bytes directly, so a
+# fingerprint collision can only blur a classification label, never
+# skip a copy the byte comparison asked for.
+
+# Bitwise xor of two bytes, spelled out because Relic has no bitwise
+# operators.
+fun xor_byte(a, b)
+    let out = 0
+    let bit = 1
+    while bit < 256
+        let in_a = int(a / bit) % 2
+        let in_b = int(b / bit) % 2
+        if in_a != in_b
+            out = out + bit
+        bit = bit * 2
+    return out
+
+fun fnv_byte(hash, byte)
+    let low = hash % 256
+    let mixed = hash - low + xor_byte(low, byte)
+    return (mixed * 16777619) % 4294967296
+
+# The fingerprint of a file's contents, as eight lower-case hex digits.
+fun fingerprint(text)
+    let hash = 2166136261
+    let i = 0
+    while i < len(text)
+        let code = ord(text[i])
+        hash = fnv_byte(hash, code % 256)
+        hash = fnv_byte(hash, int(code / 256) % 256)
+        hash = fnv_byte(hash, int(code / 65536) % 256)
+        i = i + 1
+    return hex32(hash)
+
+fun hex32(value)
+    let digits = "0123456789abcdef"
+    let out = ""
+    let place = 268435456
+    while place >= 1
+        out = out + digits[int(value / place) % 16]
+        place = int(place / 16)
+    return out

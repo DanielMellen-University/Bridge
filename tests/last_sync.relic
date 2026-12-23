@@ -1,0 +1,19 @@
+use std/os
+use ../src/record
+
+fun expect(label, got, want)
+    if got != want
+        eprint(label + ": got " + str(got) + ", wanted " + str(want))
+        os.exit(1)
+
+# Fingerprints are stable values, not just "different from each other",
+# because records written by one build are read by the next.
+expect("empty fingerprint", record.fingerprint(""), "811c9dc5")
+expect("one letter fingerprint", record.fingerprint("a"), "2ef3db0c")
+expect("line fingerprint", record.fingerprint("hello\n"), "df489d1b")
+expect("same size, last byte differs", record.fingerprint("abc") == record.fingerprint("abd"), false)
+expect("nul byte fingerprint", record.fingerprint(chr(0)), "4ab0f7b7")
+expect("high byte fingerprint", record.fingerprint(chr(255)), "236d9dfe")
+expect("multibyte fingerprint", record.fingerprint("é"), "b2cfcfe4")
+expect("hex padding", record.hex32(255), "000000ff")
+expect("hex zero", record.hex32(0), "00000000")

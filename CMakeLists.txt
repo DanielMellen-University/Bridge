@@ -51,6 +51,12 @@ relic_add_program(bridge_ignore_rules tests/ignore_rules.relic
 add_test(NAME bridge_ignore_rules
   COMMAND ${CMAKE_COMMAND} -E env RELIC_LEAK_CHECK=1 $<TARGET_FILE:bridge_ignore_rules>)
 
+relic_add_program(bridge_last_sync tests/last_sync.relic
+  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/record.relic")
+
+add_test(NAME bridge_last_sync
+  COMMAND ${CMAKE_COMMAND} -E env RELIC_LEAK_CHECK=1 $<TARGET_FILE:bridge_last_sync>)
+
 # Redirect lookup only in the two selected generated Bridge programs.
 # The Relic dependency itself retains all its original symbols.
 function(bridge_use_permission_host target)
