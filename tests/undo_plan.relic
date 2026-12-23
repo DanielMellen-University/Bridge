@@ -1,5 +1,6 @@
 use std/os
 use ../src/undo_images
+use ../src/undo_plan
 
 fun expect(label, actual, expected)
     if actual != expected
@@ -20,3 +21,13 @@ try
 catch e
     rejected = true
 expect("noncanonical or malformed file field refused", rejected, true)
+
+let missing = undo_images.absent()
+let folder = undo_images.dir("c:12")
+let later = undo_images.file(10, sum, "100:300")
+expect("restore overwritten bytes", undo_plan.inverse(before, later), "restore-overwrite")
+expect("restore a deletion", undo_plan.inverse(before, missing), "restore-deleted")
+expect("recreate former directory", undo_plan.inverse(folder, missing), "recreate-directory")
+expect("retire new file recoverably", undo_plan.inverse(missing, later), "retire-created")
+expect("retire new empty folder", undo_plan.inverse(missing, folder), "retire-directory")
+expect("refuse accidental type swap", undo_plan.inverse(folder, later), "unsupported")

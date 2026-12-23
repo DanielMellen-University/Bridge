@@ -1,0 +1,14 @@
+# Classify a typed transition before accepting it into undo history.
+# Recording does not invert preexisting edits or unrelated live state.
+fun inverse(before, after)
+    if before.kind == "file" and after.kind == "file"
+        return "restore-overwrite"
+    if before.kind == "file" and after.kind == "absent"
+        return "restore-deleted"
+    if before.kind == "dir" and after.kind == "absent"
+        return "recreate-directory"
+    if before.kind == "absent" and after.kind == "file"
+        return "retire-created"
+    if before.kind == "absent" and after.kind == "dir"
+        return "retire-directory"
+    return "unsupported"
