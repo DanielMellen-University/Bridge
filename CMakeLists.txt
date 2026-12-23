@@ -351,3 +351,7 @@ relic_add_program(bridge_undo_plan tests/undo_plan.relic
           "${CMAKE_CURRENT_SOURCE_DIR}/src/two_way_record.relic")
 add_test(NAME bridge_undo_plan
   COMMAND ${CMAKE_COMMAND} -E env RELIC_LEAK_CHECK=1 $<TARGET_FILE:bridge_undo_plan>)
+
+add_executable(bridge_undo_native tests/undo_native.c src/undo_native.c src/log_name.c)
+target_include_directories(bridge_undo_native PRIVATE src)
+add_test(NAME bridge_undo_native COMMAND bridge_undo_native)
