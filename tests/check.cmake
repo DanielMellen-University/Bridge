@@ -362,4 +362,10 @@ put(pm_d/extra.txt "extra\n")
 expect(preview_dest_only 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview pm_s pm_d)
 expect_text(preview_dest_only pm_d/extra.txt "extra\n")
 
+
+# Preview of a sync into an empty dest lists every file.
+file(MAKE_DIRECTORY "${TMP}/pe_d")
+expect(preview_into_empty 0 "copy          ch.txt\ncopy          new.txt\nmkdir         sub/\ncopy          sub/deep.txt\npreview: 3 to copy, 0 to update, 1 folder to create (nothing changed)\n" "" sync --preview pv_s pe_d)
+expect_missing(preview_into_empty pe_d/ch.txt)
+
 message(STATUS "bridge checks passed: ${checks}")
