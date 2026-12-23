@@ -235,3 +235,17 @@ add_executable(bridge_two_way_digest tests/two_way_digest.c)
 target_include_directories(bridge_two_way_digest PRIVATE src)
 bridge_use_digest(bridge_two_way_digest)
 add_test(NAME bridge_two_way_digest COMMAND bridge_two_way_digest)
+
+if(BRIDGE_POSIX_MODES_AVAILABLE OR WIN32)
+  add_executable(bridge_two_way_roots tests/two_way_roots.c ${BRIDGE_ATOMIC_FILES})
+  target_include_directories(bridge_two_way_roots PRIVATE src)
+  if(BRIDGE_POSIX_MODES_AVAILABLE)
+    target_compile_definitions(bridge_two_way_roots PRIVATE BRIDGE_POSIX_MODES=1)
+  else()
+    target_link_libraries(bridge_two_way_roots PRIVATE advapi32)
+  endif()
+  add_test(NAME bridge_two_way_roots
+    COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge_two_way_roots>
+    -DTMP=${CMAKE_CURRENT_BINARY_DIR}/two-way-native
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/two_way_roots.cmake)
+endif()

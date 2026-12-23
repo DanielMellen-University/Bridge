@@ -8,6 +8,8 @@
 #include "atomic_write.h"
 #include "atomic_stage.h"
 #include "log_local.h"
+#include "two_way_native.h"
+#include <inttypes.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -45,6 +47,49 @@ static int open_root(const char *root) {
     start = open(root[0] == '/' ? "/" : ".", dir_flags);
     result = start < 0 ? -1 : descend(start, copy);
     free(copy);
+    return result;
+}
+
+static int same_directory(const struct stat *a, const struct stat *b) {
+    return a->st_dev == b->st_dev && a->st_ino == b->st_ino;
+}
+
+static int includes_directory(int fd, const struct stat *needle) {
+    int current = dup(fd);
+    for (unsigned depth = 0; depth < 1024 && current >= 0; ++depth) {
+        struct stat here, above;
+        if (fstat(current, &here) != 0) break;
+        if (same_directory(&here, needle)) {
+            close(current);
+            return 1;
+        }
+        int parent = openat(current, "..", dir_flags);
+        close(current);
+        current = parent;
+        if (current < 0 || fstat(current, &above) != 0) break;
+        if (same_directory(&here, &above)) {
+            close(current);
+            return 0;
+        }
+    }
+    if (current >= 0) close(current);
+    return -1;
+}
+
+int bridge_tw_pair(const char *left, const char *right, struct bridge_root_pair *out) {
+    int l = open_root(left), r = open_root(right), result = -1;
+    struct stat a, b;
+    if (l >= 0 && r >= 0 && fstat(l, &a) == 0 && fstat(r, &b) == 0 &&
+        includes_directory(l, &b) == 0 && includes_directory(r, &a) == 0) {
+        int ln = snprintf(out->left, sizeof out->left, "%" PRIxMAX ":%" PRIxMAX,
+                          (uintmax_t)a.st_dev, (uintmax_t)a.st_ino);
+        int rn = snprintf(out->right, sizeof out->right, "%" PRIxMAX ":%" PRIxMAX,
+                          (uintmax_t)b.st_dev, (uintmax_t)b.st_ino);
+        if (ln > 0 && (size_t)ln < sizeof out->left && rn > 0 && (size_t)rn < sizeof out->right)
+            result = 0;
+    }
+    if (l >= 0) close(l);
+    if (r >= 0) close(r);
     return result;
 }
 

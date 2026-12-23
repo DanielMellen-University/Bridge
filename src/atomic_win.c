@@ -8,6 +8,8 @@
 #include "atomic_path.h"
 #include "atomic_write.h"
 #include "log_local.h"
+#include "two_way_native.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
@@ -119,6 +121,42 @@ done:
     free(wide_rel);
     free(wide_root);
     if (result != 0) drop_target(target);
+    return result;
+}
+
+static int includes_directory(const struct bridge_win_target *dir, const BY_HANDLE_FILE_INFORMATION *needle) {
+    for (size_t i = 0; i < dir->count; ++i) {
+        BY_HANDLE_FILE_INFORMATION here;
+        if (!GetFileInformationByHandle(dir->guard[i], &here)) return -1;
+        if (here.dwVolumeSerialNumber == needle->dwVolumeSerialNumber &&
+            here.nFileIndexHigh == needle->nFileIndexHigh && here.nFileIndexLow == needle->nFileIndexLow)
+            return 1;
+    }
+    return 0;
+}
+
+int bridge_tw_pair(const char *left, const char *right, struct bridge_root_pair *out) {
+    struct bridge_win_target l, r;
+    BY_HANDLE_FILE_INFORMATION a, b;
+    int result = -1;
+    if (prepare_target(left, ".bridge-root-probe", &l) != 0) return -1;
+    if (prepare_target(right, ".bridge-root-probe", &r) != 0) {
+        drop_target(&l);
+        return -1;
+    }
+    if (l.count && r.count &&
+        GetFileInformationByHandle(l.guard[l.count - 1], &a) &&
+        GetFileInformationByHandle(r.guard[r.count - 1], &b) &&
+        includes_directory(&l, &b) == 0 && includes_directory(&r, &a) == 0) {
+        int ln = snprintf(out->left, sizeof out->left, "%lx:%lx:%lx", (unsigned long)a.dwVolumeSerialNumber,
+                          (unsigned long)a.nFileIndexHigh, (unsigned long)a.nFileIndexLow);
+        int rn = snprintf(out->right, sizeof out->right, "%lx:%lx:%lx", (unsigned long)b.dwVolumeSerialNumber,
+                          (unsigned long)b.nFileIndexHigh, (unsigned long)b.nFileIndexLow);
+        if (ln > 0 && (size_t)ln < sizeof out->left && rn > 0 && (size_t)rn < sizeof out->right)
+            result = 0;
+    }
+    drop_target(&l);
+    drop_target(&r);
     return result;
 }
 

@@ -1,0 +1,5 @@
+file(MAKE_DIRECTORY "${TMP}/left/nested" "${TMP}/right")
+execute_process(COMMAND "${EXE}" "${TMP}/left" "${TMP}/right" "${TMP}/left/nested" RESULT_VARIABLE status)
+if(NOT status EQUAL 0)
+  message(FATAL_ERROR "two-way root identity fixture failed: ${status}")
+endif()
