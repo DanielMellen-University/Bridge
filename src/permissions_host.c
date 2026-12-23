@@ -18,6 +18,11 @@ int bridge_builtin(const char *name, rl_value *out);
 int bridge_atomic_host_write(rl_ctx *cx, rl_value args, rl_value *out);
 int bridge_atomic_host_kind(rl_ctx *cx, rl_value args, rl_value *out);
 int bridge_atomic_host_mkdir(rl_ctx *cx, rl_value args, rl_value *out);
+int bridge_log_host_escape(rl_ctx *cx, rl_value args, rl_value *out);
+int bridge_log_host_stamp(rl_ctx *cx, rl_value args, rl_value *out);
+int bridge_log_host_status(rl_ctx *cx, rl_value args, rl_value *out);
+int bridge_log_host_append(rl_ctx *cx, rl_value args, rl_value *out);
+int bridge_log_host_view(rl_ctx *cx, rl_value args, rl_value *out);
 
 static int named(rl_value v, const char *name) {
     const rl_str *s;
@@ -423,6 +428,16 @@ static int bridge_host_call(rl_ctx *cx, rl_fun *self, int argc,
     rl_value fallback;
     int status;
     (void)self;
+    if (argc == 2 && named(argv[0], "bridge_log_escape"))
+        return bridge_log_host_escape(cx, argv[1], out);
+    if (argc == 2 && named(argv[0], "bridge_log_stamp"))
+        return bridge_log_host_stamp(cx, argv[1], out);
+    if (argc == 2 && named(argv[0], "bridge_log_status"))
+        return bridge_log_host_status(cx, argv[1], out);
+    if (argc == 2 && named(argv[0], "bridge_log_append"))
+        return bridge_log_host_append(cx, argv[1], out);
+    if (argc == 2 && named(argv[0], "bridge_log_view"))
+        return bridge_log_host_view(cx, argv[1], out);
     if (argc == 2 && named(argv[0], "bridge_atomic_write"))
         return bridge_atomic_host_write(cx, argv[1], out);
     if (argc == 2 && named(argv[0], "bridge_atomic_kind"))

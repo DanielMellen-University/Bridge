@@ -73,7 +73,8 @@ endif()
 # Redirect lookup only in the selected generated Bridge programs.
 # The Relic dependency itself retains all its original symbols.
 function(bridge_use_permission_host target)
-  target_sources(${target} PRIVATE src/permissions_host.c src/atomic_bindings.c ${BRIDGE_ATOMIC_FILES})
+  target_sources(${target} PRIVATE src/permissions_host.c src/atomic_bindings.c src/log_bindings.c
+    src/log_clock.c ${BRIDGE_ATOMIC_FILES})
   if(WIN32)
     target_link_libraries(${target} PRIVATE advapi32)
   endif()
