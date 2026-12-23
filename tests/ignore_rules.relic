@@ -1,0 +1,14 @@
+use std/os
+use ../src/ignore
+
+fun expect(label, got, want)
+    if got != want
+        eprint(label + ": unexpected ignore decision")
+        os.exit(1)
+
+expect("empty rules", ignore.matches([], "skip.txt"), false)
+expect("exact rule", ignore.matches(["skip.txt"], "skip.txt"), true)
+expect("second rule", ignore.matches(["other", "skip.txt"], "skip.txt"), true)
+expect("no prefix match", ignore.matches(["skip.txt"], "skip.txt.bak"), false)
+expect("relative path", ignore.matches(["docs/skip.txt"], "docs/skip.txt"), true)
+expect("no suffix match", ignore.matches(["docs/skip.txt"], "other/docs/skip.txt"), false)

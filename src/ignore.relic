@@ -1,0 +1,7 @@
+# Ignore rules are matched against relative paths, with "/" separators.
+# A rule that selects a directory prunes the entire subtree at the walker.
+fun matches(rules, path)
+    for rule in rules
+        if rule == path
+            return true
+    return false
