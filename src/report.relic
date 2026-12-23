@@ -58,7 +58,10 @@ fun summary(c)
 fun plan_lines(actions)
     let out = []
     for a in actions
-        append(out, pad(a.kind) + a.shown)
+        let shown = a.shown
+        if "mode" in a and a.prior_mode != a.mode
+            shown = shown + " (" + permissions.transition(a.prior_mode, a.mode) + ")"
+        append(out, pad(a.kind) + shown)
     return out
 
 # Count actions by kind. Kinds that never occur count as 0 through get.
@@ -83,12 +86,16 @@ fun plan_summary(actions)
     let copied = count_of(c, "copy")
     let updated = count_of(c, "update")
     let made = count_of(c, "mkdir")
-    if copied + updated + made == 0
+    let modes = count_of(c, "chmod")
+    if copied + updated + made + modes == 0
         return "nothing to copy"
     let folders = "folders"
     if made == 1
         folders = "folder"
-    return "synced: {copied} copied, {updated} updated, {made} {folders} created"
+    let info = "synced: {copied} copied, {updated} updated, {made} {folders} created"
+    if modes > 0
+        info = info + ", {modes} mode-only"
+    return info
 
 # Summary of a preview: what a sync would do, making clear that nothing
 # was changed.
@@ -97,12 +104,16 @@ fun preview_summary(actions)
     let copied = count_of(c, "copy")
     let updated = count_of(c, "update")
     let made = count_of(c, "mkdir")
-    if copied + updated + made == 0
+    let modes = count_of(c, "chmod")
+    if copied + updated + made + modes == 0
         return "preview: nothing to copy (nothing changed)"
     let folders = "folders"
     if made == 1
         folders = "folder"
-    return "preview: {copied} to copy, {updated} to update, {made} {folders} to create (nothing changed)"
+    let info = "preview: {copied} to copy, {updated} to update, {made} {folders} to create"
+    if modes > 0
+        info = info + ", {modes} mode-only"
+    return info + " (nothing changed)"
 
 # Summary line for a preview stopped by conflicts.
 fun preview_conflict_summary(n)

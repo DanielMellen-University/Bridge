@@ -167,3 +167,9 @@ if permissions.supported()
     let update = plan.plan([{path: "keep.txt", status: "changed"}], s, d, true)
     if update[0].kind != "update" or update[0].mode != 416 or update[0].prior_mode != 488
         fail("updated file plan lost existing and proposed modes")
+    if report.plan_lines(actions)[0] != "chmod         keep.txt (mode 0750 -> 0640)"
+        fail("permission preview must spell out the target transition")
+    if report.plan_lines(copy)[0] != "copy          keep.txt (mode 0640)"
+        fail("copy preview must disclose the new file mode")
+    if report.preview_summary(actions) != "preview: 0 to copy, 0 to update, 0 folders to create, 1 mode-only (nothing changed)"
+        fail("mode-only preview must not report nothing to do")
