@@ -1,0 +1,38 @@
+# No source can be retired until the native layer rechecks the exact,
+# owner-private payload (where present) and original-path receipt.
+use journal
+use two_way_io
+use two_way_plan
+use trash_receipt
+
+fun describe(path, state)
+    if state.kind == "dir"
+        return trash_receipt.encode(path, "dir", 0, "-", journal.escape)
+    return trash_receipt.encode(path, "file", state.size, state.digest, journal.escape)
+
+fun archive(root, path, expected, bytes)
+    let description = describe(path, expected)
+    if expected.kind == "file"
+        if bytes == none or not two_way_plan.same(expected, two_way_plan.regular(two_way_io.size(bytes), two_way_io.digest(bytes)))
+            fail("source bytes do not match the verified removal plan")
+    else if expected.kind != "dir" or bytes != none
+        fail("only an expected file or empty directory may enter trash")
+    if two_way_io.trash_vault(root, true) != "private"
+        fail("trash vault is unsafe, unavailable or not private")
+    let stamp = host_call("bridge_log_stamp", [])
+    let names = trash_receipt.names(stamp.entry)
+    let payload = none
+    if expected.kind == "file"
+        payload = names.payload
+        let status = two_way_io.trash_write(root, payload, bytes)
+        if status != "ok" or two_way_io.read(root, payload, true) != bytes
+            fail("trash payload could not be confirmed; original was not removed")
+    let status = two_way_io.trash_write(root, names.receipt, description)
+    if status != "ok" or two_way_io.read(root, names.receipt, true) != description
+        fail("trash receipt could not be confirmed; original was not removed")
+    return {receipt: names.receipt, payload: payload, description: description}
+
+fun retire(root, path, bytes, proof)
+    let result = two_way_io.trash_release(root, path, proof.payload, bytes, proof.receipt, proof.description)
+    if result != "ok"
+        fail("trash retirement returned " + result + "; protected recovery: " + proof.receipt)
