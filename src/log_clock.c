@@ -3,6 +3,9 @@
 #include <stdio.h>
 #include <time.h>
 #if defined(_WIN32)
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0602
+#endif
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #else
@@ -15,10 +18,15 @@ int bridge_log_clock(struct bridge_log_stamp *stamp) {
     uint64_t nonce;
 #if defined(_WIN32)
     SYSTEMTIME utc;
-    GetSystemTime(&utc);
+    FILETIME ticks;
+    ULARGE_INTEGER instant;
+    GetSystemTimePreciseAsFileTime(&ticks);
+    if (!FileTimeToSystemTime(&ticks, &utc)) return -1;
+    instant.LowPart = ticks.dwLowDateTime;
+    instant.HighPart = ticks.dwHighDateTime;
     year = utc.wYear; month = utc.wMonth; day = utc.wDay;
     hour = utc.wHour; minute = utc.wMinute; second = utc.wSecond;
-    nsec = 1000000 * utc.wMilliseconds;
+    nsec = (int)((instant.QuadPart % 10000000u) * 100u);
     nonce = ((uint64_t)GetCurrentProcessId() << 32) | ++sequence;
 #else
     struct timespec now;
