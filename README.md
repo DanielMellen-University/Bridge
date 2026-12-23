@@ -384,6 +384,7 @@ directory can be recreated manually. Bridge does not automatically restore,
 purge or reuse entries. Repeated deletions get different attempt names, even
 when the path and bytes repeat. An interrupted attempt can leave a protected
 partial or complete entry; a retry uses a new name. Inspect both the live
-folders and the receipt/payload pair if an attempt is interrupted. This is
+folders and the receipt/payload pair if an attempt is interrupted. Do not edit
+or move the roots or the private trash while a sync is in progress. This is
 per-file recovery, not a whole-sync transaction or a power-loss guarantee.
 Up to 1 GiB of new recoverable contents can be planned in one invocation.
