@@ -217,32 +217,23 @@ static int apply_final_security(HANDLE expected, HANDLE staged) {
     PSECURITY_DESCRIPTOR descriptor = security(expected);
     SECURITY_DESCRIPTOR_CONTROL control;
     DWORD revision;
-    PACL desired, explicit_only = NULL;
+    PACL desired;
     SECURITY_INFORMATION flags = DACL_SECURITY_INFORMATION;
     BOOL present, ignored;
     int okay = 0;
     if (!descriptor || !GetSecurityDescriptorDacl(descriptor, &present, &desired, &ignored) ||
         !present || !desired || !GetSecurityDescriptorControl(descriptor, &control, &revision)) goto done;
-    if (control & SE_DACL_PROTECTED) {
-        flags |= PROTECTED_DACL_SECURITY_INFORMATION;
-    } else {
-        /* The staged file is itself a sibling, so it gets the exact same
-         * inherited rules at this level, not from a deeper temp folder. */
-        flags |= UNPROTECTED_DACL_SECURITY_INFORMATION;
-        explicit_only = malloc(desired->AclSize);
-        if (!explicit_only || !InitializeAcl(explicit_only, desired->AclSize, desired->AclRevision)) goto done;
-        for (DWORD i = 0; i < desired->AceCount; ++i) {
-            ACE_HEADER *ace;
-            if (!GetAce(desired, i, (void **)&ace)) goto done;
-            if (!(ace->AceFlags & INHERITED_ACE) &&
-                !AddAce(explicit_only, desired->AclRevision, MAXDWORD, ace, ace->AceSize)) goto done;
-        }
-        desired = explicit_only;
+    if (control & SE_DACL_PROTECTED) flags |= PROTECTED_DACL_SECURITY_INFORMATION;
+    else flags |= UNPROTECTED_DACL_SECURITY_INFORMATION;
+    /* Apply the complete selected ACL, including its inherited ACEs. The
+     * handle-only operation must not assume the kernel will re-inherit every
+     * ACE when a protected private stage is made unprotected again. */
+    if (SetKernelObjectSecurity(staged, flags, descriptor) && same_security(expected, staged)) {
+        okay = 1;
+    } else if (SetSecurityInfo(staged, SE_FILE_OBJECT, flags, NULL, NULL, desired, NULL) == ERROR_SUCCESS) {
+        okay = same_security(expected, staged);
     }
-    if (SetSecurityInfo(staged, SE_FILE_OBJECT, flags, NULL, NULL, desired, NULL) != ERROR_SUCCESS) goto done;
-    okay = same_security(expected, staged);
 done:
-    free(explicit_only);
     free(descriptor);
     return okay;
 }
