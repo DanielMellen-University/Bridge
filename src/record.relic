@@ -48,3 +48,51 @@ fun hex32(value)
         out = out + digits[int(value / place) % 16]
         place = int(place / 16)
     return out
+
+# Record lines are tab-separated with the path last, so spaces in a
+# path need no escaping. Backslashes, tabs and line breaks do, or a
+# path could forge extra fields or extra lines.
+fun escape_path(path)
+    let out = ""
+    let i = 0
+    while i < len(path)
+        let c = path[i]
+        if c == "\\"
+            out = out + "\\\\"
+        else if c == "\t"
+            out = out + "\\t"
+        else if c == "\n"
+            out = out + "\\n"
+        else if c == chr(13)
+            out = out + "\\r"
+        else
+            out = out + c
+        i = i + 1
+    return out
+
+# The reverse of escape_path. Returns {path, problem}; problem is ""
+# when the text is a well-formed escaped path.
+fun unescape_path(text)
+    let out = ""
+    let i = 0
+    while i < len(text)
+        let c = text[i]
+        if c != "\\"
+            out = out + c
+            i = i + 1
+            next
+        if i + 1 >= len(text)
+            return {path: "", problem: "path ends with a lone backslash"}
+        let e = text[i + 1]
+        if e == "\\"
+            out = out + "\\"
+        else if e == "t"
+            out = out + "\t"
+        else if e == "n"
+            out = out + "\n"
+        else if e == "r"
+            out = out + chr(13)
+        else
+            return {path: "", problem: "unknown escape in path"}
+        i = i + 2
+    return {path: out, problem: ""}
