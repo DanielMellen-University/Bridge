@@ -146,11 +146,25 @@ static int plain_file(const struct stat *st) {
     return S_ISREG(st->st_mode) && st->st_nlink == 1 && (st->st_mode & 07000) == 0;
 }
 
+static int same_times(const struct stat *first, const struct stat *second) {
+#if defined(__APPLE__)
+    return first->st_ctimespec.tv_sec == second->st_ctimespec.tv_sec &&
+           first->st_ctimespec.tv_nsec == second->st_ctimespec.tv_nsec &&
+           first->st_mtimespec.tv_sec == second->st_mtimespec.tv_sec &&
+           first->st_mtimespec.tv_nsec == second->st_mtimespec.tv_nsec;
+#else
+    return first->st_ctim.tv_sec == second->st_ctim.tv_sec &&
+           first->st_ctim.tv_nsec == second->st_ctim.tv_nsec &&
+           first->st_mtim.tv_sec == second->st_mtim.tv_sec &&
+           first->st_mtim.tv_nsec == second->st_mtim.tv_nsec;
+#endif
+}
+
 static int same_file(const struct stat *prior, const struct stat *current) {
     return plain_file(current) && prior->st_dev == current->st_dev && prior->st_ino == current->st_ino &&
            prior->st_mode == current->st_mode && prior->st_size == current->st_size &&
            prior->st_uid == current->st_uid && prior->st_gid == current->st_gid &&
-           prior->st_ctime == current->st_ctime && prior->st_mtime == current->st_mtime;
+           same_times(prior, current);
 }
 
 static int protected_acl(int fd) {
