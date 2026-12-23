@@ -8,6 +8,7 @@ use report
 use plan
 use apply
 use record
+use completion
 use std/lists
 use std/strings
 use std/files
@@ -249,6 +250,13 @@ fun run_sync(rest)
     let record_problem = ""
     if len(failures) == 0
         let text = record.encode(record.post_entries(source_states, dest_states))
+        if len(actions) > 0
+            let completed = completion.capture(source, dest, options.rules, with_modes)
+            if completed.problem != ""
+                eprint("bridge: " + completed.problem)
+                eprint("bridge: last-sync record was not updated")
+                os.exit(3)
+            text = completed.text
         if text != last.text
             record_problem = record.store(dest, text, with_modes, last.status == "missing")
     print_first_sync_note(last)

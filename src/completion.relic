@@ -1,0 +1,26 @@
+# Verify the live post-apply trees before advancing the shared record.
+# A failed action or a changed source leaves the previous baseline intact.
+use compare
+use scan
+use record
+
+fun capture(source, dest, rules, with_modes)
+    let left = scan.scan_filtered(source, rules, with_modes)
+    let right = scan.scan_filtered(dest, rules, with_modes)
+    if len(left.errors) > 0 or len(right.errors) > 0
+        return {text: "", problem: "a path became unreadable after copying; rerun sync"}
+    let errors = []
+    let rows = compare.compare(source, dest, left, right, errors, with_modes)
+    if len(errors) > 0
+        return {text: "", problem: "could not compare the completed files; rerun sync"}
+    for row in rows
+        if row.status != "same" and row.status != "right-only"
+            return {text: "", problem: "source and destination changed during sync; rerun sync"}
+    let left_states = record.state_map(source, left, with_modes, errors, "source")
+    let right_states = record.state_map(dest, right, with_modes, errors, "dest")
+    if len(errors) > 0
+        return {text: "", problem: "could not read the completed state; rerun sync"}
+    for path in left_states
+        if path not in right_states or not record.equal_state(left_states[path], right_states[path])
+            return {text: "", problem: "source and destination changed during verification; rerun sync"}
+    return {text: record.encode(record.post_entries(left_states, right_states)), problem: ""}
