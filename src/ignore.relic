@@ -5,7 +5,7 @@ use std/strings
 # A bare name matches at any depth. Slash-containing rules are rooted.
 # A leading slash can explicitly root a simple name.
 fun compile(rule)
-    let path = rule
+    let path = strings.replace(rule, "\\", "/")
     let rooted = strings.starts_with(path, "/")
     if rooted
         path = slice(path, 1, len(path))
