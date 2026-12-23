@@ -9,6 +9,7 @@
 #include "atomic_write.h"
 #include "log_local.h"
 #include "conflict_vault.h"
+#include "trash_native.h"
 #include "two_way_native.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -723,14 +724,14 @@ done:
     return dir;
 }
 
-int bridge_conflict_private(const char *root, int create) {
+static int private_log_child(const char *root, const char *relative, int create) {
     struct bridge_win_target log_path, target;
     struct owner_only policy = {0};
     int state = -1, result = -1;
     HANDLE log = journal_directory(root, create, &log_path, &state);
     HANDLE vault = INVALID_HANDLE_VALUE;
     if (state != 1) return state;
-    if (prepare_target(root, BRIDGE_CONFLICT_DIR, &target) != 0) goto done_log;
+    if (prepare_target(root, relative, &target) != 0) goto done_log;
     const DWORD access = FILE_READ_ATTRIBUTES | READ_CONTROL;
     const DWORD share = FILE_SHARE_READ | FILE_SHARE_WRITE;
     const DWORD flags = FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT;
@@ -761,6 +762,14 @@ done_log:
     CloseHandle(log);
     drop_target(&log_path);
     return result;
+}
+
+int bridge_conflict_private(const char *root, int create) {
+    return private_log_child(root, BRIDGE_CONFLICT_DIR, create);
+}
+
+int bridge_trash_private(const char *root, int create) {
+    return private_log_child(root, BRIDGE_TRASH_DIR, create);
 }
 
 int bridge_log_private(const char *root, int create) {
