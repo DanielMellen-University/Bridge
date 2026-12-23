@@ -72,7 +72,23 @@ endif()
 
 # Redirect lookup only in the selected generated Bridge programs.
 # The Relic dependency itself retains all its original symbols.
+# Use the platform digest provider, never a weak fallback, for two-way
+# conflict decisions. Existing one-way builds need no OpenSSL dependency.
+if(NOT WIN32)
+  find_package(OpenSSL QUIET COMPONENTS Crypto)
+endif()
+function(bridge_use_digest target)
+  target_sources(${target} PRIVATE src/two_way_digest.c)
+  if(WIN32)
+    target_link_libraries(${target} PRIVATE bcrypt)
+  elseif(TARGET OpenSSL::Crypto)
+    target_link_libraries(${target} PRIVATE OpenSSL::Crypto)
+    target_compile_definitions(${target} PRIVATE BRIDGE_USE_EVP=1)
+  endif()
+endfunction()
+
 function(bridge_use_permission_host target)
+  bridge_use_digest(${target})
   target_sources(${target} PRIVATE src/permissions_host.c src/atomic_bindings.c src/log_bindings.c
     src/log_clock.c ${BRIDGE_ATOMIC_FILES})
   if(WIN32)
@@ -214,3 +230,8 @@ relic_add_program(bridge_two_way_record tests/two_way_record.relic
           "${CMAKE_CURRENT_SOURCE_DIR}/src/scan.relic")
 add_test(NAME bridge_two_way_record
   COMMAND ${CMAKE_COMMAND} -E env RELIC_LEAK_CHECK=1 $<TARGET_FILE:bridge_two_way_record>)
+
+add_executable(bridge_two_way_digest tests/two_way_digest.c)
+target_include_directories(bridge_two_way_digest PRIVATE src)
+bridge_use_digest(bridge_two_way_digest)
+add_test(NAME bridge_two_way_digest COMMAND bridge_two_way_digest)
