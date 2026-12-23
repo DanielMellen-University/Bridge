@@ -181,3 +181,13 @@ if(BRIDGE_POSIX_MODES_AVAILABLE)
       -DTMP=${CMAKE_CURRENT_BINARY_DIR}/journal-posix
       -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/atomic_file.cmake)
 endif()
+
+if(WIN32)
+  add_executable(bridge_log_disk_windows tests/log_disk_win.c ${BRIDGE_ATOMIC_FILES})
+  target_include_directories(bridge_log_disk_windows PRIVATE src)
+  target_link_libraries(bridge_log_disk_windows PRIVATE advapi32)
+  add_test(NAME bridge_log_disk_windows
+    COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge_log_disk_windows>
+      -DTMP=${CMAKE_CURRENT_BINARY_DIR}/journal-windows
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/atomic_file.cmake)
+endif()
