@@ -9,6 +9,7 @@ use two_way_plan
 use two_way_scan
 use two_way_record
 use two_way_state
+use two_way_verify
 
 fun inspect(root, rules)
     let snapshot = two_way_scan.capture(root, rules)
@@ -122,39 +123,6 @@ fun show(plan)
     for issue in plan.conflicts
         eprint("bridge: conflict at " + two_way_record.show_path(issue.path) + ": " + issue.problem)
 
-fun live_kind(root, path)
-    let prefix = ""
-    let parts = strings.split(path, "/")
-    let i = 0
-    while i < len(parts)
-        if prefix != ""
-            prefix = prefix + "/"
-        prefix = prefix + parts[i]
-        let kind = atomic.kind(root, prefix)
-        if kind == "missing" or kind == "unsafe" or i == len(parts) - 1
-            return kind
-        if kind != "dir"
-            return "unsafe"
-        i = i + 1
-    return "unsafe"
-
-fun verify_path(root, path, expected)
-    let kind = live_kind(root, path)
-    if expected.kind == "absent" and kind == "missing"
-        return none
-    if expected.kind == "dir" and kind == "dir"
-        return none
-    if expected.kind == "file" and kind == "file"
-        let bytes = two_way_io.read(root, path)
-        if two_way_plan.same(expected, two_way_plan.regular(two_way_io.size(bytes), two_way_io.digest(bytes)))
-            return bytes
-    fail("a path changed since planning")
-
-fun ensure_pair(left, right, expected)
-    let actual = two_way_io.pair(left, right)
-    if actual.left != expected.left or actual.right != expected.right
-        fail("the selected folder pair changed during sync")
-
 fun projected(proposal)
     let out = {}
     for path in proposal.left.states
@@ -172,7 +140,7 @@ fun projected(proposal)
     return out
 
 fun completed_state(left, right, rules, proposal)
-    ensure_pair(left, right, proposal.pair)
+    two_way_verify.pair(left, right, proposal.pair)
     let l = inspect(left, rules)
     let r = inspect(right, rules)
     let expected = projected(proposal)
@@ -200,8 +168,8 @@ fun apply_action(left, right, a)
         destination = left
         from = a.right
         into = a.left
-    let bytes = verify_path(source, a.path, from)
-    let before = verify_path(destination, a.path, into)
+    let bytes = two_way_verify.path(source, a.path, from)
+    let before = two_way_verify.path(destination, a.path, into)
     if two_way_plan.candidate_deletion(a)
         let result = two_way_io.remove(destination, a.path, before)
         if result != "ok"
@@ -236,7 +204,7 @@ fun apply_proposal(left, right, rules, proposal)
     let completed = []
     for a in two_way_plan.ordered(proposal.actions)
         try
-            ensure_pair(left, right, proposal.pair)
+            two_way_verify.pair(left, right, proposal.pair)
             apply_action(left, right, a)
             append(completed, {kind: a.kind, path: a.path})
         catch e
