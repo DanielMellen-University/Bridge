@@ -158,3 +158,7 @@ endif()
 add_executable(bridge_log_codec tests/log_codec.c src/log_codec.c)
 target_include_directories(bridge_log_codec PRIVATE src)
 add_test(NAME bridge_log_codec COMMAND bridge_log_codec)
+
+add_executable(bridge_log_name tests/log_name.c src/log_name.c)
+target_include_directories(bridge_log_name PRIVATE src)
+add_test(NAME bridge_log_name COMMAND bridge_log_name)
