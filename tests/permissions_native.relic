@@ -85,3 +85,13 @@ if permissions.supported()
         refused_list = true
     if not refused_list
         fail("permission-aware listing dereferenced a directory symlink")
+    permissions.mkdir(base + "/new-parent/child")
+    if permissions.kind(base + "/new-parent/child") != "dir"
+        fail("safe directory creation should make absent parent directories")
+    let refused_mkdir = false
+    try
+        permissions.mkdir(base + "/link/child")
+    catch e
+        refused_mkdir = true
+    if not refused_mkdir or permissions.kind(base + "/dir/child") != "missing"
+        fail("native mkdir traversed the linked fixture directory")

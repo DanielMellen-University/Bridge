@@ -20,3 +20,6 @@ fun write(path, bytes, value, fresh) = host_call("bridge_permissions_write", [pa
 
 # No-follow directory enumeration for permission-aware tree walks.
 fun list(path) = host_call("bridge_permissions_list", [path])
+
+# New destination folders stay on a descriptor-walked no-follow path.
+fun mkdir(path) = host_call("bridge_permissions_mkdir", [path])

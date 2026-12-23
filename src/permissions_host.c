@@ -26,7 +26,7 @@ static int named(rl_value v, const char *name) {
 #if defined(BRIDGE_POSIX_MODES)
 /* The caller's root may be relative or absolute. Walk every parent
  * directory by descriptor so even an intermediate symlink is refused. */
-static int parent_at(char *path, const char **leaf) {
+static int parent_at(char *path, const char **leaf, int make_parents) {
     const int dir_flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
     int fd = open(path[0] == '/' ? "/" : ".", dir_flags);
     char *part = path + strspn(path, "/");
@@ -50,6 +50,10 @@ static int parent_at(char *path, const char **leaf) {
             return fd;
         }
         child = openat(fd, part, dir_flags);
+        if (child < 0 && errno == ENOENT && make_parents) {
+            if (mkdirat(fd, part, 0777) == 0 || errno == EEXIST)
+                child = openat(fd, part, dir_flags);
+        }
         err = errno;
         close(fd);
         if (child < 0) {
@@ -92,7 +96,7 @@ static int inspect_path(const rl_str *path, struct stat *st) {
     int fd, result, err;
     if (!copy) return -1;
     memcpy(copy, path->data, path->len + 1);
-    fd = parent_at(copy, &leaf);
+    fd = parent_at(copy, &leaf, 0);
     if (fd >= 0) {
         result = fstatat(fd, leaf, st, AT_SYMLINK_NOFOLLOW);
         err = errno;
@@ -140,7 +144,7 @@ static int open_regular(const rl_str *path, int flags, struct stat *st) {
     struct stat before;
     if (!copy) return -1;
     memcpy(copy, path->data, path->len + 1);
-    parent = parent_at(copy, &leaf);
+    parent = parent_at(copy, &leaf, 0);
     if (parent >= 0) {
         if (fstatat(parent, leaf, &before, AT_SYMLINK_NOFOLLOW) == 0 && S_ISREG(before.st_mode))
             fd = openat(parent, leaf, flags | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
@@ -203,7 +207,7 @@ static int list_directory(rl_ctx *cx, rl_value args, rl_value *out) {
     copy = malloc(path->len + 1);
     if (!copy) return rl_fail(cx, "cannot allocate directory path");
     memcpy(copy, path->data, path->len + 1);
-    parent = parent_at(copy, &leaf);
+    parent = parent_at(copy, &leaf, 0);
     if (parent >= 0) {
         fd = openat(parent, leaf, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
         close(parent);
@@ -234,6 +238,26 @@ static int list_directory(rl_ctx *cx, rl_value args, rl_value *out) {
         return rl_fail(cx, "cannot finish reading directory names");
     }
     *out = items;
+    return RL_OK;
+}
+
+static int make_directory(rl_ctx *cx, rl_value args, rl_value *out) {
+    const rl_str *path = path_arg(cx, args);
+    const char *leaf = NULL;
+    char *copy;
+    int parent, result = -1;
+    if (!path) return RL_ERR;
+    copy = malloc(path->len + 1);
+    if (!copy) return rl_fail(cx, "cannot allocate destination path");
+    memcpy(copy, path->data, path->len + 1);
+    parent = parent_at(copy, &leaf, 1);
+    if (parent >= 0) {
+        result = mkdirat(parent, leaf, 0777);
+        close(parent);
+    }
+    free(copy);
+    if (result != 0) return rl_fail(cx, "cannot create destination folder without following links");
+    *out = rl_none();
     return RL_OK;
 }
 
@@ -274,7 +298,7 @@ static int create_regular(const rl_str *path, struct stat *st) {
     int parent, fd = -1;
     if (!copy) return -1;
     memcpy(copy, path->data, path->len + 1);
-    parent = parent_at(copy, &leaf);
+    parent = parent_at(copy, &leaf, 0);
     if (parent >= 0) {
         fd = openat(parent, leaf, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
         close(parent);
@@ -373,6 +397,13 @@ static int bridge_host_call(rl_ctx *cx, rl_fun *self, int argc,
     if (argc == 2 && named(argv[0], "bridge_permissions_list")) {
 #if defined(BRIDGE_POSIX_MODES)
         return list_directory(cx, argv[1], out);
+#else
+        return rl_fail(cx, "file permissions are unsupported");
+#endif
+    }
+    if (argc == 2 && named(argv[0], "bridge_permissions_mkdir")) {
+#if defined(BRIDGE_POSIX_MODES)
+        return make_directory(cx, argv[1], out);
 #else
         return rl_fail(cx, "file permissions are unsupported");
 #endif
