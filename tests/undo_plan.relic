@@ -1,5 +1,6 @@
 use std/os
 use ../src/undo_images
+use ../src/undo_head
 use ../src/undo_plan
 
 fun expect(label, actual, expected)
@@ -31,3 +32,17 @@ expect("recreate former directory", undo_plan.inverse(folder, missing), "recreat
 expect("retire new file recoverably", undo_plan.inverse(missing, later), "retire-created")
 expect("retire new empty folder", undo_plan.inverse(missing, folder), "retire-directory")
 expect("refuse accidental type swap", undo_plan.inverse(folder, later), "unsupported")
+
+let attempt = "20261223T123456.123456789Z-0123456789abcdef.entry"
+let ready = undo_head.decode(undo_head.encode("ready", attempt, sum))
+expect("committed history carries the manifest seal", ready.seal, sum)
+let pending = undo_head.decode(undo_head.encode("pending", attempt, "-"))
+expect("pending remains ineligible", pending.state, "pending")
+let used = undo_head.decode(undo_head.encode("used", attempt, "-"))
+expect("used remains ineligible", used.state, "used")
+rejected = false
+try
+    undo_head.encode("ready", attempt, "-")
+catch e
+    rejected = true
+expect("missing completion seal is not ready", rejected, true)
