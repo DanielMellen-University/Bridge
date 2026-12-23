@@ -196,13 +196,18 @@ fun apply_action(left, right, a)
     let destination = right
     let from = a.left
     let into = a.right
-    if a.kind == "to-left"
+    if a.kind == "to-left" or a.kind == "remove-left"
         source = right
         destination = left
         from = a.right
         into = a.left
     let bytes = verify_path(source, a.path, from)
     let before = verify_path(destination, a.path, into)
+    if two_way_plan.candidate_deletion(a)
+        let result = two_way_io.remove(destination, a.path, before)
+        if result != "ok"
+            fail("deletion returned " + result)
+        return
     if from.kind == "dir"
         atomic.mkdir(destination, a.path)
         return
@@ -211,9 +216,6 @@ fun apply_action(left, right, a)
         fail("file publication returned " + status)
 
 fun apply_proposal(left, right, rules, proposal)
-    for a in proposal.actions
-        if two_way_plan.candidate_deletion(a)
-            fail("recorded deletions require a later explicit deletion option; nothing was changed")
     two_way_io.prepare(right)
     let completed = 0
     for a in two_way_plan.ordered(proposal.actions)
@@ -231,13 +233,21 @@ fun apply_proposal(left, right, rules, proposal)
     print(str(completed) + " two-way changes completed and verified")
     return 0
 
-fun run(left, right, rules, preview)
+fun run(left, right, rules, preview, allow_delete)
     try
         let proposal = prepare(left, right, rules)
         show(proposal)
         if len(proposal.conflicts) > 0
             eprint("bridge: two-way sync stopped; nothing was changed")
             return 1
+        let needs_delete = false
+        for a in proposal.actions
+            if two_way_plan.candidate_deletion(a)
+                needs_delete = true
+        if needs_delete and not allow_delete
+            print("recorded deletions require --delete; nothing was changed")
+            if not preview
+                return 1
         if preview
             print("preview: " + str(len(proposal.actions)) + " two-way changes; nothing was written")
             return 0
