@@ -2,6 +2,7 @@
 #include "atomic_write.h"
 #include "conflict_vault.h"
 #include "trash_native.h"
+#include "trash_recovery.h"
 #include "two_way_native.h"
 #include "two_way_digest.h"
 #include "log_local.h"
@@ -144,5 +145,33 @@ int bridge_tw_host_trash_vault(rl_ctx *cx, rl_value args, rl_value *out) {
     const int result = bridge_trash_private(root, list->items[1].u.b);
     const char *status = result == 1 ? "private" : result == 0 ? "missing" : "unsafe";
     *out = rl_str_new(status, strlen(status));
+    return RL_OK;
+}
+
+int bridge_tw_host_trash_release(rl_ctx *cx, rl_value args, rl_value *out) {
+    const rl_list *list = arguments(args, 6);
+    const char *root, *original, *payload = NULL, *receipt, *label;
+    const rl_str *bytes = NULL, *description;
+    if (!list || !(root = path(list->items[0], 0)) || !(original = path(list->items[1], 0)) ||
+        !(receipt = path(list->items[4], 0)) || list->items[5].k != RL_STR ||
+        (list->items[3].k != RL_NONE && list->items[3].k != RL_STR))
+        return rl_fail(cx, "trash retirement requires root, original path and matching protected recovery");
+    if (list->items[3].k == RL_STR) {
+        bytes = (const rl_str *)list->items[3].u.o;
+        if (!(payload = path(list->items[2], 0)))
+            return rl_fail(cx, "regular file retirement requires its matching payload path");
+    } else if (list->items[2].k != RL_NONE) {
+        return rl_fail(cx, "empty directory retirement requires only its receipt");
+    }
+    description = (const rl_str *)list->items[5].u.o;
+    int result = bridge_trash_release(root, original, payload, bytes ? bytes->data : NULL,
+                                      bytes ? bytes->len : 0, receipt, description->data, description->len);
+    if (result == BRIDGE_WRITE_OK) label = "ok";
+    else if (result == BRIDGE_WRITE_CHANGED) label = "changed";
+    else if (result == BRIDGE_WRITE_ARCHIVE) label = "recovery-no-longer-verified";
+    else if (result == BRIDGE_WRITE_DURABILITY_UNKNOWN) label = "removed-uncertain";
+    else if (result == BRIDGE_WRITE_RETENTION) label = "retained-in-private-stage";
+    else return rl_fail(cx, "cannot safely retire the expected file or empty directory");
+    *out = rl_str_new(label, strlen(label));
     return RL_OK;
 }
