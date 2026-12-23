@@ -2,7 +2,7 @@
 
 Bridge keeps two folders the same. It compares file contents, not dates, keeps both copies when both sides changed a file, and can show planned changes before it applies them.
 
-Bridge is written in [Relic](https://github.com/DanielMellen-University/Relic). It has two commands: `scan`, which lists how two folders differ, and `sync`, which copies new and changed files from one folder to another.
+Bridge is written in [Relic](https://github.com/DanielMellen-University/Relic). It has two commands: `scan`, which lists how two folders differ, and `sync`, which copies new and changed files from one folder to another. `sync --preview` shows what a sync would do without changing anything.
 
 ## Build
 
