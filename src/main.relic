@@ -212,6 +212,11 @@ fun run_sync(rest)
             os.exit(3)
     let failures = []
     apply.apply(source, dest, actions, failures, with_modes)
+    if with_modes and len(failures) > 0
+        for p in failures
+            eprint("bridge: cannot safely apply bytes or permissions at dest: {p}")
+        eprint("bridge: permission sync did not finish")
+        os.exit(3)
     for line in report.plan_lines(actions)
         print(line)
     print(report.plan_summary(actions))
