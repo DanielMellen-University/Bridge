@@ -355,4 +355,11 @@ if(NOT WIN32)
   expect(ignore_broken_link_sync 0 "nothing to copy\n" "" sync --ignore broken bl_s bl_d)
 endif()
 
+# One rule applies symmetrically even when one side has a file and
+# the other side has a directory at the same relative name.
+expect(ignore_type_conflict_scan 1 "left-only     other.txt\n1 difference: 1 only in left, 0 only in right, 0 changed, 0 type changed\n" "" scan --ignore x/ tc_s tc_d)
+expect(ignore_type_conflict_sync 0 "copy          other.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync --ignore x/ tc_s tc_d)
+expect_text(ignore_conflicting_destination tc_d/x "file\n")
+expect_missing(ignore_directory_never_copied tc_d/x/in.txt)
+
 message(STATUS "bridge checks passed: ${checks}")
