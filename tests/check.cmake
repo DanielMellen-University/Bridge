@@ -326,4 +326,10 @@ expect(preview_empty 0 "preview: nothing to copy (nothing changed)\n" "" sync --
 expect(preview_missing_dest 0 "preview: dest folder 'pv_new' would be created\nmkdir         sub/\ncopy          ch.txt\ncopy          new.txt\ncopy          sub/deep.txt\npreview: 3 to copy, 0 to update, 1 folder to create (nothing changed)\n" "" sync --preview pv_s pv_new)
 expect_missing(preview_missing_dest pv_new)
 
+
+# Preview shows conflicts in the plan and exits 1, changing nothing.
+expect(preview_conflict 1 "copy          other.txt\nconflict      x\ncopy          x/in.txt\npreview: stopped by 1 conflict (nothing changed)\n" "" sync --preview tc_s tc_d)
+expect_missing(preview_conflict tc_d/other.txt)
+expect_text(preview_conflict tc_d/x "file\n")
+
 message(STATUS "bridge checks passed: ${checks}")
