@@ -2,11 +2,7 @@
 use std/files
 use scan
 use permissions
-
-# Copy one file whole. Reading and writing keep every byte, so binary
-# files, NUL bytes and line endings are copied as they are.
-fun copy_file(from, to)
-    files.write(to, files.read(from))
+use atomic
 
 # Apply every action except conflicts, in plan order. Folders come before
 # the files inside them because the plan is in path order. Each action
@@ -29,8 +25,7 @@ fun apply(source_root, dest_root, actions, failures, with_modes = false)
                 if with_modes
                     permissions.write(target, permissions.read(origin), a.mode, a.kind == "copy")
                 else
-                    files.ensure_parent(target)
-                    copy_file(origin, target)
+                    atomic.write(dest_root, a.path, files.read(origin), -1, a.kind == "copy")
             else
                 next
             done = done + 1
