@@ -15,8 +15,8 @@ function(expect label code want_out want_err)
   set(checks ${checks} PARENT_SCOPE)
 endfunction()
 
-set(usage "usage: bridge scan [--ignore PATTERN] [--ignore-file FILE] LEFT RIGHT\n       bridge sync [--ignore PATTERN] [--ignore-file FILE] SOURCE DEST\n       bridge --help\n       bridge --version\n")
-set(help "bridge 0.1.0: keep two folders the same\n\n${usage}\ncommands:\n  scan LEFT RIGHT   list the paths that differ between LEFT and RIGHT\n  sync SOURCE DEST  copy new and changed files from SOURCE to DEST\n\nignore options (repeat before the folder names):\n  --ignore PATTERN  skip a path pattern in both folders\n  --ignore-file FILE  read one skip pattern per line\n")
+set(usage "usage: bridge scan [--ignore PATTERN] [--ignore-file FILE] LEFT RIGHT\n       bridge sync [--preview] [--ignore PATTERN] [--ignore-file FILE] SOURCE DEST\n       bridge --help\n       bridge --version\n")
+set(help "bridge 0.1.0: keep two folders the same\n\n${usage}\ncommands:\n  scan LEFT RIGHT   list the paths that differ between LEFT and RIGHT\n  sync SOURCE DEST  copy new and changed files from SOURCE to DEST\n  sync --preview SOURCE DEST\n                    show what sync would do, changing nothing\n\nignore options (repeat before the folder names):\n  --ignore PATTERN  skip a path pattern in both folders\n  --ignore-file FILE  read one skip pattern per line\n")
 
 expect(no_args 0 "${help}" "")
 expect(help 0 "${help}" "" --help)
@@ -300,6 +300,79 @@ if(NOT WIN32)
   endif()
 endif()
 
+
+# ---------------------------------------------------------------- preview
+
+file(MAKE_DIRECTORY "${TMP}/pv_s/sub" "${TMP}/pv_d")
+put(pv_s/new.txt "new\n")
+put(pv_s/sub/deep.txt "deep\n")
+put(pv_s/ch.txt "source\n")
+put(pv_d/ch.txt "dest\n")
+put(pv_d/keep.txt "keep\n")
+expect(preview_changes 0 "update        ch.txt\ncopy          new.txt\nmkdir         sub/\ncopy          sub/deep.txt\npreview: 2 to copy, 1 to update, 1 folder to create (nothing changed)\n" "" sync --preview pv_s pv_d)
+expect_missing(preview_changes pv_d/new.txt)
+expect_missing(preview_changes pv_d/sub)
+expect_text(preview_changes pv_d/ch.txt "dest\n")
+expect_text(preview_changes pv_d/keep.txt "keep\n")
+
+
+# Preview with nothing to do, and the --dry-run spelling.
+expect(preview_nothing 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview same_a same_b)
+expect(preview_dry_run 0 "preview: nothing to copy (nothing changed)\n" "" sync --dry-run same_a same_b)
+expect(preview_empty 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview empty_a empty_b)
+
+
+# Preview does not create a missing dest folder.
+expect(preview_missing_dest 0 "preview: dest folder 'pv_new' would be created\ncopy          ch.txt\ncopy          new.txt\nmkdir         sub/\ncopy          sub/deep.txt\npreview: 3 to copy, 0 to update, 1 folder to create (nothing changed)\n" "" sync --preview pv_s pv_new)
+expect_missing(preview_missing_dest pv_new)
+
+
+# Preview shows conflicts in the plan and exits 1, changing nothing.
+expect(preview_conflict 1 "copy          other.txt\nconflict      x\ncopy          x/in.txt\npreview: stopped by 1 conflict (nothing changed)\n" "" sync --preview tc_s tc_d)
+expect_missing(preview_conflict tc_d/other.txt)
+expect_text(preview_conflict tc_d/x "file\n")
+
+
+# Preview usage errors and bad roots match sync.
+expect(preview_no_folders 2 "" "bridge: sync needs two folders, SOURCE and DEST\n${usage}" sync --preview)
+expect(preview_one_folder 2 "" "bridge: sync needs two folders, SOURCE and DEST\n${usage}" sync --preview pv_s)
+expect(preview_unknown_option 2 "" "bridge: unknown option '--deep' for sync (use -- before a folder name starting with '-')\n${usage}" sync --preview --deep pv_d)
+expect(preview_missing_source 3 "" "bridge: source folder 'missing' does not exist\n" sync --preview missing pv_d)
+expect(preview_dest_is_file 3 "" "bridge: dest path 'sync_file.txt' is not a folder\n" sync --preview pv_s sync_file.txt)
+
+
+# Preview before "--" still allows dash folder names.
+expect(preview_dash_folder 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview -- -ds -dd)
+
+
+# Preview output is the plan sync then carries out.
+file(MAKE_DIRECTORY "${TMP}/pm_s" "${TMP}/pm_d")
+put(pm_s/a.txt "a\n")
+put(pm_s/b.txt "b\n")
+put(pm_d/b.txt "old\n")
+expect(preview_matches_sync 0 "copy          a.txt\nupdate        b.txt\npreview: 1 to copy, 1 to update, 0 folders to create (nothing changed)\n" "" sync --preview pm_s pm_d)
+expect_missing(preview_matches_sync pm_d/a.txt)
+expect(preview_then_sync 0 "copy          a.txt\nupdate        b.txt\nsynced: 1 copied, 1 updated, 0 folders created\n" "" sync pm_s pm_d)
+expect(preview_after_sync 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview pm_s pm_d)
+
+
+# A repeated preview flag is accepted, and preview ignores dest-only files.
+expect(preview_repeated_flag 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview --preview pm_s pm_d)
+put(pm_d/extra.txt "extra\n")
+expect(preview_dest_only 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview pm_s pm_d)
+expect_text(preview_dest_only pm_d/extra.txt "extra\n")
+
+
+# Preview of a sync into an empty dest lists every file.
+file(MAKE_DIRECTORY "${TMP}/pe_d")
+expect(preview_into_empty 0 "copy          ch.txt\ncopy          new.txt\nmkdir         sub/\ncopy          sub/deep.txt\npreview: 3 to copy, 0 to update, 1 folder to create (nothing changed)\n" "" sync --preview pv_s pe_d)
+expect_missing(preview_into_empty pe_d/ch.txt)
+
+
+# Preview does not touch the source either.
+expect_text(preview_source_untouched pv_s/ch.txt "source\n")
+expect(preview_same_folder 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview pv_s pv_s)
+
 # Ignore a literal path on both sides, without hiding other differences.
 put(ignore_scan_left/skip.txt "left bytes")
 put(ignore_scan_right/skip.txt "right bytes")
@@ -373,5 +446,10 @@ expect_missing(ignore_globstar_zero_depth ignore_wild_d/logs/one.log)
 expect_missing(ignore_globstar_nested ignore_wild_d/logs/deep/two.log)
 expect_text(ignore_nested_cache_preserved ignore_wild_d/logs/deep/cache/state.bin "preserve")
 expect_text(ignore_neighbor_copied ignore_wild_d/logs/deep/keep.txt "copy")
+
+# Preview uses the same rules, in either leading flag order, without writes.
+expect(ignore_preview_first 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview --ignore skip.txt ignore_scan_left ignore_scan_right)
+expect(ignore_preview_second 0 "preview: nothing to copy (nothing changed)\n" "" sync --ignore skip.txt --dry-run ignore_scan_left ignore_scan_right)
+expect_text(ignore_preview_stays_read_only ignore_scan_right/skip.txt "right bytes")
 
 message(STATUS "bridge checks passed: ${checks}")
