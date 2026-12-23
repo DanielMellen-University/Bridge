@@ -332,4 +332,12 @@ expect(preview_conflict 1 "copy          other.txt\nconflict      x\ncopy       
 expect_missing(preview_conflict tc_d/other.txt)
 expect_text(preview_conflict tc_d/x "file\n")
 
+
+# Preview usage errors and bad roots match sync.
+expect(preview_no_folders 2 "" "bridge: sync needs two folders, SOURCE and DEST\n${usage}" sync --preview)
+expect(preview_one_folder 2 "" "bridge: sync needs two folders, SOURCE and DEST\n${usage}" sync --preview pv_s)
+expect(preview_unknown_option 2 "" "bridge: unknown option '--deep' for sync (use -- before a folder name starting with '-')\n${usage}" sync --preview --deep pv_d)
+expect(preview_missing_source 3 "" "bridge: source folder 'missing' does not exist\n" sync --preview missing pv_d)
+expect(preview_dest_is_file 3 "" "bridge: dest path 'sync_file.txt' is not a folder\n" sync --preview pv_s sync_file.txt)
+
 message(STATUS "bridge checks passed: ${checks}")
