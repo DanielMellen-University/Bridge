@@ -113,3 +113,24 @@ if(after STREQUAL before)
 endif()
 run("${EXE}" 0 "repeat completed transaction" "${src}" "${dst}")
 bytes("${dst}/.bridge/last-sync.txt" "${after}")
+
+# A production invocation ignores fixture switches. Preview is read-only
+# even when the fixture switch is present.
+seed(preview_only src dst before)
+execute_process(COMMAND "${CMAKE_COMMAND}" -E env BRIDGE_TEST_INTERRUPT=data-staged
+  "${INTERRUPT}" sync --preview "${src}" "${dst}" RESULT_VARIABLE preview)
+if(NOT preview STREQUAL "0")
+  message(FATAL_ERROR "preview staged or attempted to publish a file")
+endif()
+bytes("${dst}/a.txt" "a-old")
+bytes("${dst}/.bridge/last-sync.txt" "${before}")
+file(GLOB staged "${dst}/.bridge-stage-*" "${dst}/.bridge/.bridge-stage-*")
+if(staged)
+  message(FATAL_ERROR "preview left a staging directory")
+endif()
+execute_process(COMMAND "${CMAKE_COMMAND}" -E env BRIDGE_TEST_INTERRUPT=data-staged
+  "${EXE}" sync "${src}" "${dst}" RESULT_VARIABLE code)
+if(NOT code STREQUAL "0")
+  message(FATAL_ERROR "production binary responded to the fixture stop variable")
+endif()
+bytes("${dst}/a.txt" "a-complete-new")
