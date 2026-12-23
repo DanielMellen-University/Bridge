@@ -614,7 +614,23 @@ int bridge_conflict_private(const char *root, int create) {
 }
 
 int bridge_trash_private(const char *root, int create) {
-    return private_log_child(root, "trash", create);
+    int status = private_log_child(root, "trash", create);
+    if (status != 1 || !create) return status;
+    /* Flush the ancestry as well as the archive files. Before source
+     * retirement, a first-use vault must not exist only in memory. */
+    int selected = open_root(root), state = -1, log = -1, vault = -1, result = -1;
+    if (selected < 0) return result;
+    state = openat(selected, ".bridge", dir_flags);
+    if (state >= 0) log = openat(state, "log", dir_flags);
+    if (log >= 0 && private_vault_directory(log)) vault = openat(log, "trash", dir_flags);
+    if (vault >= 0 && private_vault_directory(vault) &&
+        fsync(vault) == 0 && fsync(log) == 0 && fsync(state) == 0 && fsync(selected) == 0)
+        result = 1;
+    if (vault >= 0) close(vault);
+    if (log >= 0) close(log);
+    if (state >= 0) close(state);
+    close(selected);
+    return result;
 }
 
 int bridge_log_find(const char *root, struct bridge_log_selection *view) {
