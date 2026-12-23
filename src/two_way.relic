@@ -10,6 +10,8 @@ use two_way_scan
 use two_way_record
 use two_way_state
 use two_way_verify
+use two_way_conflict
+use two_way_conflict_store
 
 fun inspect(root, rules)
     let snapshot = two_way_scan.capture(root, rules)
@@ -115,11 +117,12 @@ fun describe(a)
         direction = "remove from right"
     return direction + ": " + two_way_record.show_path(a.path)
 
-fun show(plan)
+fun show(plan, preservation = false)
     if plan.baseline.status == "missing"
         print("first two-way sync: no shared baseline; previously unknown files are not deletions")
     for a in plan.actions
-        print(describe(a))
+        if not preservation or a.kind == "conflict"
+            print(describe(a))
     for issue in plan.conflicts
         eprint("bridge: conflict at " + two_way_record.show_path(issue.path) + ": " + issue.problem)
 
@@ -235,10 +238,38 @@ fun apply_proposal(left, right, rules, proposal)
     print(str(len(completed)) + " two-way changes completed and verified")
     return 0
 
-fun run(left, right, rules, preview, allow_delete)
+fun show_preservation(proposal, retention)
+    for entry in retention.entries
+        let name = two_way_record.show_path(entry.action.path)
+        if entry.kind == "left-version"
+            print("right side deleted " + name + "; only the left edit can be copied")
+        else if entry.kind == "right-version"
+            print("left side deleted " + name + "; only the right edit can be copied")
+        else if entry.kind == "no-baseline"
+            print("no shared history for " + name + "; not creating conflict copies")
+        else if entry.kind == "unsupported"
+            print("no conflict copies for incompatible objects at " + name)
+    for item in retention.copies
+        print("preserve " + item.side + " " + two_way_record.show_path(item.original) + " -> " + two_way_conflict_store.archive_path(item))
+
+fun preserve_conflicts(proposal, preview)
+    if len(proposal.conflicts) == 0
+        print("no conflicts to preserve; no sync changes applied")
+        return 0
+    let retention = two_way_conflict.plan(proposal, two_way_io.digest)
+    show_preservation(proposal, retention)
+    if preview
+        print("preview: no copies written and no sync changes applied")
+        return 1
+    eprint("bridge: conflict copies are not writable in this build; use --preview")
+    return 3
+
+fun run(left, right, rules, preview, allow_delete, keep_conflicts = false)
     try
         let proposal = prepare(left, right, rules)
-        show(proposal)
+        show(proposal, keep_conflicts)
+        if keep_conflicts
+            return preserve_conflicts(proposal, preview)
         if len(proposal.conflicts) > 0
             eprint("bridge: two-way sync stopped; nothing was changed")
             return 1
