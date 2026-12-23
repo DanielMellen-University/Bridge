@@ -89,7 +89,7 @@ endfunction()
 
 function(bridge_use_permission_host target)
   bridge_use_digest(${target})
-  target_sources(${target} PRIVATE src/permissions_host.c src/atomic_bindings.c src/log_bindings.c src/two_way_host.c src/trash_recovery.c
+  target_sources(${target} PRIVATE src/permissions_host.c src/atomic_bindings.c src/log_bindings.c src/two_way_host.c src/trash_recovery.c src/undo_host.c
     src/log_clock.c ${BRIDGE_ATOMIC_FILES})
   if(WIN32)
     target_link_libraries(${target} PRIVATE advapi32)
