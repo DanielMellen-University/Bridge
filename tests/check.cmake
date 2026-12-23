@@ -42,6 +42,21 @@ expect(identical 0 "no differences\n" "" scan same_a same_b)
 expect(identical_trailing_slash 0 "no differences\n" "" scan same_a/ same_b/)
 expect(same_folder_twice 0 "no differences\n" "" scan same_a same_a)
 
+# A top-level .bridge folder is reserved for Bridge state and is not
+# scanned on either side; a nested .bridge folder is ordinary data.
+file(MAKE_DIRECTORY "${TMP}/reserved_a/.bridge" "${TMP}/reserved_b/.bridge" "${TMP}/reserved_a/sub/.bridge" "${TMP}/reserved_b/sub")
+put(reserved_a/.bridge/state.txt "left state")
+put(reserved_b/.bridge/state.txt "right state")
+put(reserved_a/keep.txt "keep")
+put(reserved_b/keep.txt "keep")
+put(reserved_a/sub/.bridge/inner.txt "nested")
+expect(reserved_state_folder 1 "left-only     sub/.bridge/\nleft-only     sub/.bridge/inner.txt\n2 differences: 2 only in left, 0 only in right, 0 changed, 0 type changed\n" "" scan reserved_a reserved_b)
+expect(reserved_state_not_copied 0 "mkdir         sub/.bridge/\ncopy          sub/.bridge/inner.txt\nsynced: 1 copied, 0 updated, 1 folder created\n" "" sync reserved_a reserved_b)
+file(READ "${TMP}/reserved_b/.bridge/state.txt" reserved_state)
+if(NOT reserved_state STREQUAL "right state")
+  message(FATAL_ERROR "reserved_state_untouched: dest state was changed")
+endif()
+
 # Empty folders on both sides.
 file(MAKE_DIRECTORY "${TMP}/empty_a" "${TMP}/empty_b")
 expect(both_empty 0 "no differences\n" "" scan empty_a empty_b)

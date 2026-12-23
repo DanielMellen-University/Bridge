@@ -25,6 +25,8 @@ Each root is checked first: it must exist, be a folder and be listable. Trailing
 
 The walk lists each folder and visits every name. Each relative path is stored with its kind (`file` or `dir`) and, for files, its size in bytes. Folders are stored too, so an empty folder on one side is reported. Relative paths always use `/`.
 
+A top-level `.bridge` folder in either root is reserved for Bridge state and is never scanned, compared or copied. A nested folder with that name is ordinary user data.
+
 A name that is listed but does not exist afterwards is a broken link or a path removed during the scan. It goes into the error list, as does a folder that cannot be listed or a file whose size cannot be read.
 
 ## Ignore rules
