@@ -1,0 +1,490 @@
+# The last-sync record: what each path looked like on both sides after
+# the last successful sync, so the next sync can tell which side
+# changed a path and which side deleted it.
+#
+# Relic has no hash function and no modification times, so a file is
+# identified by its size and a content fingerprint. The fingerprint is
+# FNV-1a over 32 bits, fed three bytes per character (the code point,
+# low byte first), which covers binary contents as read. It is not a
+# security hash; the plan still compares bytes directly, so a
+# fingerprint collision can only blur a classification label, never
+# skip a copy the byte comparison asked for.
+use std/strings
+use std/files
+use std/lists
+use std/maps
+use scan
+use ignore
+use permissions
+
+# Bitwise xor of two bytes, spelled out because Relic has no bitwise
+# operators.
+fun xor_byte(a, b)
+    let out = 0
+    let bit = 1
+    while bit < 256
+        let in_a = int(a / bit) % 2
+        let in_b = int(b / bit) % 2
+        if in_a != in_b
+            out = out + bit
+        bit = bit * 2
+    return out
+
+fun fnv_byte(hash, byte)
+    let low = hash % 256
+    let mixed = hash - low + xor_byte(low, byte)
+    return (mixed * 16777619) % 4294967296
+
+# The fingerprint of a file's contents, as eight lower-case hex digits.
+fun fingerprint(text)
+    let hash = 2166136261
+    let i = 0
+    while i < len(text)
+        let code = ord(text[i])
+        hash = fnv_byte(hash, code % 256)
+        hash = fnv_byte(hash, int(code / 256) % 256)
+        hash = fnv_byte(hash, int(code / 65536) % 256)
+        i = i + 1
+    return hex32(hash)
+
+fun hex32(value)
+    let digits = "0123456789abcdef"
+    let out = ""
+    let place = 268435456
+    while place >= 1
+        out = out + digits[int(value / place) % 16]
+        place = int(place / 16)
+    return out
+
+# Record lines are tab-separated with the path last, so spaces in a
+# path need no escaping. Backslashes, tabs and line breaks do, or a
+# path could forge extra fields or extra lines.
+fun escape_path(path)
+    let out = ""
+    let i = 0
+    while i < len(path)
+        let c = path[i]
+        if c == "\\"
+            out = out + "\\\\"
+        else if c == "\t"
+            out = out + "\\t"
+        else if c == "\n"
+            out = out + "\\n"
+        else if c == chr(13)
+            out = out + "\\r"
+        else
+            out = out + c
+        i = i + 1
+    return out
+
+# The reverse of escape_path. Returns {path, problem}; problem is ""
+# when the text is a well-formed escaped path.
+fun unescape_path(text)
+    let out = ""
+    let i = 0
+    while i < len(text)
+        let c = text[i]
+        if c != "\\"
+            out = out + c
+            i = i + 1
+            next
+        if i + 1 >= len(text)
+            return {path: "", problem: "path ends with a lone backslash"}
+        let e = text[i + 1]
+        if e == "\\"
+            out = out + "\\"
+        else if e == "t"
+            out = out + "\t"
+        else if e == "n"
+            out = out + "\n"
+        else if e == "r"
+            out = out + chr(13)
+        else
+            return {path: "", problem: "unknown escape in path"}
+        i = i + 2
+    return {path: out, problem: ""}
+
+# One side's recorded state for a path: absent, a folder, or a file
+# with its size and fingerprint. Mode bits are not recorded; the
+# opt-in permission comparison stays a scan-time check.
+fun absent_state()
+    return {kind: "absent", size: 0, fingerprint: ""}
+
+fun dir_state()
+    return {kind: "dir", size: 0, fingerprint: ""}
+
+fun file_state(size, print)
+    return {kind: "file", size: size, fingerprint: print}
+
+fun equal_state(a, b)
+    if a.kind != b.kind
+        return false
+    if a.kind != "file"
+        return true
+    return a.size == b.size and a.fingerprint == b.fingerprint
+
+# A state as one record field: "-", "d", or "f:SIZE:FINGERPRINT".
+fun encode_state(state)
+    if state.kind == "absent"
+        return "-"
+    if state.kind == "dir"
+        return "d"
+    return "f:" + str(state.size) + ":" + state.fingerprint
+
+fun is_fingerprint(text)
+    if len(text) != 8
+        return false
+    let i = 0
+    while i < len(text)
+        if not strings.contains("0123456789abcdef", text[i])
+            return false
+        i = i + 1
+    return true
+
+# The reverse of encode_state. Anything encode_state could not have
+# written is a problem, so a hand-edited or truncated record is
+# reported as damaged instead of being guessed at.
+fun decode_state(text)
+    if text == "-"
+        return {state: absent_state(), problem: ""}
+    if text == "d"
+        return {state: dir_state(), problem: ""}
+    let parts = strings.split(text, ":")
+    if len(parts) != 3 or parts[0] != "f"
+        return {state: absent_state(), problem: "bad state field '" + text + "'"}
+    if not strings.is_digits(parts[1]) or (len(parts[1]) > 1 and strings.starts_with(parts[1], "0"))
+        return {state: absent_state(), problem: "bad file size in state field '" + text + "'"}
+    if not is_fingerprint(parts[2])
+        return {state: absent_state(), problem: "bad fingerprint in state field '" + text + "'"}
+    let size = 0
+    try
+        size = int(parts[1])
+    catch e
+        return {state: absent_state(), problem: "file size out of range in state field '" + text + "'"}
+    return {state: file_state(size, parts[2]), problem: ""}
+
+# The record file format, version 1:
+#
+#   bridge-last-sync 1
+#   LEFT-STATE<TAB>RIGHT-STATE<TAB>ESCAPED-PATH
+#   ...
+#   checksum FINGERPRINT
+#
+# One line per path, in sorted path order, holding the state on the
+# left (source) side and the right (dest) side after the last sync.
+# The checksum is the fingerprint of every byte before the checksum
+# line, so a truncated or edited record is detected as damaged.
+let HEADER = "bridge-last-sync 1"
+
+fun encode(entries)
+    let body = HEADER + "\n"
+    for entry in entries
+        body = body + encode_state(entry.left) + "\t" + encode_state(entry.right) + "\t" + escape_path(entry.path) + "\n"
+    return body + "checksum " + fingerprint(body) + "\n"
+
+# A recorded path must be a relative path the walk could have
+# produced: no leading or trailing slash, no empty, dot or dot-dot
+# component, and not inside the reserved state folder. Case variants
+# of the reserved folder count too, matching the walk, because on a
+# case-insensitive filesystem they are the same folder.
+fun valid_path(path)
+    if path == "" or strings.starts_with(path, "/") or strings.ends_with(path, "/")
+        return false
+    if strings.contains(path, "//")
+        return false
+    let parts = strings.split(path, "/")
+    if strings.lower(parts[0]) == ".bridge"
+        return false
+    for part in parts
+        if part == "." or part == ".."
+            return false
+    return true
+
+# Read a record back. Returns {entries, problem}: entries maps each
+# path to {path, left, right}. Any text encode could not have written
+# is a problem, never a guess: a damaged record must stop the sync
+# clearly rather than classify against a half-read baseline.
+fun decode(text)
+    let bad = {entries: {}, problem: ""}
+    # A record copied through a Windows editor or checkout can gain
+    # CRLF line endings; normalize them so the same record reads the
+    # same on every platform. A lone carriage return is still damage.
+    text = strings.replace(text, chr(13) + "\n", "\n")
+    if text == "" or not strings.ends_with(text, "\n")
+        bad.problem = "record is truncated"
+        return bad
+    if strings.contains(text, chr(13))
+        bad.problem = "record has carriage returns"
+        return bad
+    let lines = strings.split(text, "\n")
+    # The trailing newline leaves one empty piece after the last line.
+    if len(lines) < 3
+        bad.problem = "record is truncated"
+        return bad
+    if lines[0] != HEADER
+        if strings.starts_with(lines[0], "bridge-last-sync ")
+            bad.problem = "unsupported record version in '" + lines[0] + "'"
+        else
+            bad.problem = "record header is missing"
+        return bad
+    let seal = lines[len(lines) - 2]
+    if not strings.starts_with(seal, "checksum ") or not is_fingerprint(slice(seal, 9, len(seal)))
+        bad.problem = "record checksum line is missing or malformed"
+        return bad
+    let body = slice(text, 0, len(text) - len(seal) - 1)
+    if fingerprint(body) != slice(seal, 9, len(seal))
+        bad.problem = "record checksum does not match its contents"
+        return bad
+    let entries = {}
+    let previous = ""
+    let i = 1
+    while i < len(lines) - 2
+        let fields = strings.split(lines[i], "\t")
+        if len(fields) != 3
+            bad.problem = "record line " + str(i + 1) + " does not have three fields"
+            return bad
+        let left = decode_state(fields[0])
+        if left.problem != ""
+            bad.problem = "record line " + str(i + 1) + ": " + left.problem
+            return bad
+        let right = decode_state(fields[1])
+        if right.problem != ""
+            bad.problem = "record line " + str(i + 1) + ": " + right.problem
+            return bad
+        let unescaped = unescape_path(fields[2])
+        if unescaped.problem != ""
+            bad.problem = "record line " + str(i + 1) + ": " + unescaped.problem
+            return bad
+        let path = unescaped.path
+        if not valid_path(path)
+            bad.problem = "record line " + str(i + 1) + " has an invalid path"
+            return bad
+        if left.state.kind == "absent" and right.state.kind == "absent"
+            bad.problem = "record line " + str(i + 1) + " records a path absent on both sides"
+            return bad
+        if previous != "" and not (previous < path)
+            bad.problem = "record paths are not in sorted order"
+            return bad
+        previous = path
+        entries[path] = {path: path, left: left.state, right: right.state}
+        i = i + 1
+    return {entries: entries, problem: ""}
+
+# Classify one path against its recorded entry (none when the path
+# was not in the record). left and right are the current states.
+# Labels:
+#   "unchanged"     neither side moved since the record, including a
+#                   path known to exist on only one side
+#   "new-left"      appeared on the left since the record
+#   "new-right"     appeared on the right since the record
+#   "changed-left"  only the left state differs from the record
+#   "changed-right" only the right state differs from the record
+#   "deleted-left"  was on the left, is gone, right side unmoved
+#   "deleted-right" was on the right, is gone, left side unmoved
+#   "changed-both"  both sides differ from the record, including a
+#                   deletion on one side against a change on the other
+#   "deleted-both"  gone from both sides since the record
+# Both sides moving to the same state is "unchanged": the sides agree
+# now, so there is nothing to copy and nothing to warn about.
+fun classify(recorded, left, right)
+    let was_left = absent_state()
+    let was_right = absent_state()
+    if recorded != none
+        was_left = recorded.left
+        was_right = recorded.right
+    let left_moved = not equal_state(left, was_left)
+    let right_moved = not equal_state(right, was_right)
+    if not left_moved and not right_moved
+        return "unchanged"
+    if left_moved and not right_moved
+        if left.kind == "absent"
+            return "deleted-left"
+        if was_left.kind == "absent"
+            return "new-left"
+        return "changed-left"
+    if right_moved and not left_moved
+        if right.kind == "absent"
+            return "deleted-right"
+        if was_right.kind == "absent"
+            return "new-right"
+        return "changed-right"
+    if left.kind == "absent" and right.kind == "absent"
+        return "deleted-both"
+    if equal_state(left, right)
+        return "unchanged"
+    return "changed-both"
+
+# The current state of every scanned path under root, as a map from
+# path to state. Files are read whole for their fingerprint, so a
+# file that cannot be read lands in errors (as "side: path") and is
+# left out of the map; the caller stops before writing anything.
+fun state_map(root, scanned, with_modes, errors, side)
+    let states = {}
+    for path in maps.keys_sorted(scanned.entries)
+        let entry = scanned.entries[path]
+        if entry.kind == "dir"
+            states[path] = dir_state()
+            next
+        try
+            let text = ""
+            if with_modes
+                text = permissions.read(scan.join(root, path))
+            else
+                text = files.read(scan.join(root, path))
+            states[path] = file_state(entry.size, fingerprint(text))
+        catch e
+            append(errors, side + ": " + path)
+    return states
+
+fun state_or_absent(states, path)
+    if path in states
+        return states[path]
+    return absent_state()
+
+# Classify every path in the record or on either side now, in path
+# order. Ignore rules apply here as they do to the scans: a recorded
+# path the rules now skip is not a deletion, it is simply not part of
+# this sync. Each row is {path, label, kind}; kind is the kind to
+# show the path with, so a deleted folder still ends in "/".
+fun classify_all(recorded, left_states, right_states, rules)
+    let seen = {}
+    for path in recorded
+        seen[path] = true
+    for path in left_states
+        seen[path] = true
+    for path in right_states
+        seen[path] = true
+    let rows = []
+    for path in lists.sort(maps.keys_sorted(seen))
+        if ignore.matches(rules, path)
+            next
+        let entry = none
+        if path in recorded
+            entry = recorded[path]
+        let left = state_or_absent(left_states, path)
+        let right = state_or_absent(right_states, path)
+        let kind = left.kind
+        if kind == "absent"
+            kind = right.kind
+        if kind == "absent" and entry != none
+            kind = entry.left.kind
+            if kind == "absent"
+                kind = entry.right.kind
+        append(rows, {path: path, label: classify(entry, left, right), kind: kind})
+    return rows
+
+# The record entries for after a successful one-way sync: the left
+# side as scanned, and the right side mirroring the left wherever
+# the left has the path, keeping its own state only for paths that
+# exist only on the right. Those one-sided entries are what stop a
+# file deleted on the left from looking new on the right next time.
+fun post_entries(left_states, right_states)
+    let seen = {}
+    for path in left_states
+        seen[path] = true
+    for path in right_states
+        seen[path] = true
+    let entries = []
+    for path in lists.sort(maps.keys_sorted(seen))
+        let left = state_or_absent(left_states, path)
+        let right = state_or_absent(right_states, path)
+        if left.kind != "absent"
+            right = left
+        append(entries, {path: path, left: left, right: right})
+    return entries
+
+# The record lives in the dest folder, in the reserved state folder,
+# so it travels with the dest and the source is never written to.
+let RECORD_DIR = ".bridge"
+let RECORD_NAME = "last-sync.txt"
+let TEMP_NAME = "last-sync.txt.tmp"
+
+fun dir_path(dest)
+    return scan.join(dest, RECORD_DIR)
+
+fun record_path(dest)
+    return scan.join(scan.join(dest, RECORD_DIR), RECORD_NAME)
+
+fun temp_path(dest)
+    return scan.join(scan.join(dest, RECORD_DIR), TEMP_NAME)
+
+# Load the record from dest. Returns {status, entries, problem, text}
+# with status "missing" (no record yet: a first sync), "ok", or
+# "damaged" with a human-readable problem. A state folder or record
+# path occupied by the wrong kind of thing is damaged, not missing,
+# because the sync could not store a record there either. In
+# permission mode the checks never follow a link.
+fun load(dest, dest_missing, with_modes)
+    let missing = {status: "missing", entries: {}, problem: "", text: ""}
+    if dest_missing
+        return missing
+    let folder = dir_path(dest)
+    let path = record_path(dest)
+    let text = ""
+    if with_modes
+        try
+            let folder_kind = permissions.kind(folder)
+            if folder_kind == "missing"
+                return missing
+            if folder_kind != "dir"
+                return {status: "damaged", entries: {}, problem: "'.bridge' in the dest folder is not a real folder", text: ""}
+            let kind = permissions.kind(path)
+            if kind == "missing"
+                return missing
+            if kind != "file"
+                return {status: "damaged", entries: {}, problem: "the record is not a regular file", text: ""}
+            text = permissions.read(path)
+        catch e
+            return {status: "damaged", entries: {}, problem: "the record cannot be read", text: ""}
+    else
+        if not files.exists(folder)
+            return missing
+        if not files.is_dir(folder)
+            return {status: "damaged", entries: {}, problem: "'.bridge' in the dest folder is not a folder", text: ""}
+        if not files.exists(path)
+            return missing
+        if files.is_dir(path)
+            return {status: "damaged", entries: {}, problem: "the record is a folder", text: ""}
+        try
+            text = files.read(path)
+        catch e
+            return {status: "damaged", entries: {}, problem: "the record cannot be read", text: ""}
+    let decoded = decode(text)
+    if decoded.problem != ""
+        return {status: "damaged", entries: {}, problem: decoded.problem, text: text}
+    return {status: "ok", entries: decoded.entries, problem: "", text: text}
+
+# Store the record text in dest, through a temporary file renamed
+# over the record, so an interrupted write leaves the old record or
+# the new one, never half of one. Returns "" on success, else a
+# problem message. In permission mode the folder and temporary file
+# are handled without following links, and a fresh record gets mode
+# 0644 while an existing temporary file keeps its mode.
+fun store(dest, text, with_modes)
+    let folder = dir_path(dest)
+    let temp = temp_path(dest)
+    try
+        if with_modes
+            let folder_kind = permissions.kind(folder)
+            if folder_kind == "missing"
+                permissions.mkdir(folder)
+            else if folder_kind != "dir"
+                return "'.bridge' in the dest folder is not a real folder"
+            let temp_kind = permissions.kind(temp)
+            if temp_kind == "missing"
+                permissions.write(temp, text, 420, true)
+            else if temp_kind == "file"
+                permissions.write(temp, text, permissions.info(temp).mode, false)
+            else
+                return "the record temporary path is not a regular file"
+        else
+            files.make_dir(folder)
+            files.write(temp, text)
+        files.rename(temp, record_path(dest))
+    catch e
+        try
+            files.remove(temp)
+        catch ignored
+            let cleanup_failed = true
+        return "cannot write the record in '" + folder + "'"
+    return ""

@@ -7,6 +7,7 @@ use compare
 use report
 use plan
 use apply
+use record
 use std/lists
 use std/strings
 use std/files
@@ -25,6 +26,8 @@ fun usage()
     print("  sync SOURCE DEST  copy new and changed files from SOURCE to DEST")
     print("  sync --preview SOURCE DEST")
     print("                    show what sync would do, changing nothing")
+    print("  sync records each sync in DEST/.bridge/last-sync.txt, so the")
+    print("                    next sync can tell which side changed or deleted a path")
     print("")
     print("permission options:")
     print("  --permissions   include ordinary file modes when supported")
@@ -114,6 +117,13 @@ fun sync_args(rest)
         usage_error("sync needs two folders, SOURCE and DEST")
     return {preview: preview, source: scan.clean_root(folders[0]), dest: scan.clean_root(folders[1])}
 
+
+# A missing record is a first sync: say so plainly, because without a
+# baseline a deletion looks exactly like a file that was never there.
+fun print_first_sync_note(last)
+    if last.status == "missing"
+        print("first sync: no last-sync record, so deletions cannot be detected yet")
+
 fun run_sync(rest)
     let options = command_options(rest, "sync")
     let args = sync_args(options.rest)
@@ -155,16 +165,33 @@ fun run_sync(rest)
         append(errors, "source: " + p)
     for p in d.errors
         append(errors, "dest: " + p)
+    let last = record.load(dest, dest_missing, with_modes)
+    if last.status == "damaged"
+        eprint("bridge: last-sync record '{record.record_path(dest)}' is damaged: {last.problem}")
+        eprint("bridge: nothing was changed; delete that file to treat the next sync as a first sync")
+        os.exit(3)
     let rows = compare.compare(source, dest, s, d, errors, with_modes)
     if len(errors) > 0
         for p in lists.sort(errors)
             eprint("bridge: cannot read {p}")
         eprint("bridge: sync stopped because some paths could not be read")
         os.exit(3)
+    let state_errors = []
+    let source_states = record.state_map(source, s, with_modes, state_errors, "source")
+    let dest_states = record.state_map(dest, d, with_modes, state_errors, "dest")
+    if len(state_errors) > 0
+        for p in lists.sort(state_errors)
+            eprint("bridge: cannot read {p}")
+        eprint("bridge: sync stopped because some paths could not be read")
+        os.exit(3)
+    let detections = []
+    if last.status == "ok"
+        detections = record.classify_all(last.entries, source_states, dest_states, options.rules)
     let actions = plan.plan(rows, s, d, with_modes)
     let bad = plan.conflicts(actions)
     if preview and len(bad) > 0
-        for line in report.plan_lines(actions)
+        print_first_sync_note(last)
+        for line in report.sync_lines(actions, detections)
             print(line)
         print(report.preview_conflict_summary(len(bad)))
         os.exit(1)
@@ -172,6 +199,7 @@ fun run_sync(rest)
         for a in bad
             eprint("bridge: conflict at {a.path}: a file on one side and a folder on the other")
         eprint("bridge: sync stopped and copied nothing")
+        eprint("bridge: last-sync record was not updated")
         os.exit(1)
     if with_modes
         let blocked = apply.permission_conflicts(dest, actions)
@@ -195,9 +223,10 @@ fun run_sync(rest)
         eprint("bridge: sync stopped because some paths could not be read")
         os.exit(3)
     if preview
+        print_first_sync_note(last)
         if dest_missing
             print("preview: dest folder '{dest}' would be created")
-        for line in report.plan_lines(actions)
+        for line in report.sync_lines(actions, detections)
             print(line)
         print(report.preview_summary(actions))
         return
@@ -215,15 +244,28 @@ fun run_sync(rest)
     if with_modes and len(failures) > 0
         for p in failures
             eprint("bridge: cannot safely apply bytes or permissions at dest: {p}")
-        eprint("bridge: permission sync did not finish")
+        eprint("bridge: permission sync did not finish; last-sync record was not updated")
         os.exit(3)
-    for line in report.plan_lines(actions)
+    let record_problem = ""
+    if len(failures) == 0
+        let text = record.encode(record.post_entries(source_states, dest_states))
+        if text != last.text
+            record_problem = record.store(dest, text, with_modes)
+    print_first_sync_note(last)
+    for line in report.sync_lines(actions, detections)
         print(line)
     print(report.plan_summary(actions))
     if len(failures) > 0
         for p in failures
             eprint("bridge: cannot write dest: {p}")
-        eprint("bridge: sync did not finish")
+        eprint("bridge: sync did not finish; last-sync record was not updated")
+        os.exit(3)
+    if record_problem != ""
+        eprint("bridge: synced, but the last-sync record could not be written: {record_problem}")
+        if last.status == "ok"
+            eprint("bridge: the previous record was kept, so the next sync classifies against the older baseline")
+        else
+            eprint("bridge: the next sync will be a first sync")
         os.exit(3)
 
 fun main()

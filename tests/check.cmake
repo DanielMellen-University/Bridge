@@ -15,8 +15,9 @@ function(expect label code want_out want_err)
   set(checks ${checks} PARENT_SCOPE)
 endfunction()
 
+set(first_sync "first sync: no last-sync record, so deletions cannot be detected yet\n")
 set(usage "usage: bridge scan [--permissions] [--ignore PATTERN] [--ignore-file FILE] LEFT RIGHT\n       bridge sync [--preview] [--permissions] [--ignore PATTERN] [--ignore-file FILE] SOURCE DEST\n       bridge --help\n       bridge --version\n")
-set(help "bridge 0.1.0: keep two folders the same\n\n${usage}\ncommands:\n  scan LEFT RIGHT   list the paths that differ between LEFT and RIGHT\n  sync SOURCE DEST  copy new and changed files from SOURCE to DEST\n  sync --preview SOURCE DEST\n                    show what sync would do, changing nothing\n\npermission options:\n  --permissions   include ordinary file modes when supported\n\nignore options (repeat before the folder names):\n  --ignore PATTERN  skip a path pattern in both folders\n  --ignore-file FILE  read one skip pattern per line\n")
+set(help "bridge 0.1.0: keep two folders the same\n\n${usage}\ncommands:\n  scan LEFT RIGHT   list the paths that differ between LEFT and RIGHT\n  sync SOURCE DEST  copy new and changed files from SOURCE to DEST\n  sync --preview SOURCE DEST\n                    show what sync would do, changing nothing\n  sync records each sync in DEST/.bridge/last-sync.txt, so the\n                    next sync can tell which side changed or deleted a path\n\npermission options:\n  --permissions   include ordinary file modes when supported\n\nignore options (repeat before the folder names):\n  --ignore PATTERN  skip a path pattern in both folders\n  --ignore-file FILE  read one skip pattern per line\n")
 
 expect(no_args 0 "${help}" "")
 expect(help 0 "${help}" "" --help)
@@ -41,6 +42,21 @@ put(same_b/sub/two.bin "two")
 expect(identical 0 "no differences\n" "" scan same_a same_b)
 expect(identical_trailing_slash 0 "no differences\n" "" scan same_a/ same_b/)
 expect(same_folder_twice 0 "no differences\n" "" scan same_a same_a)
+
+# A top-level .bridge folder is reserved for Bridge state and is not
+# scanned on either side; a nested .bridge folder is ordinary data.
+file(MAKE_DIRECTORY "${TMP}/reserved_a/.bridge" "${TMP}/reserved_b/.bridge" "${TMP}/reserved_a/sub/.bridge" "${TMP}/reserved_b/sub")
+put(reserved_a/.bridge/state.txt "left state")
+put(reserved_b/.bridge/state.txt "right state")
+put(reserved_a/keep.txt "keep")
+put(reserved_b/keep.txt "keep")
+put(reserved_a/sub/.bridge/inner.txt "nested")
+expect(reserved_state_folder 1 "left-only     sub/.bridge/\nleft-only     sub/.bridge/inner.txt\n2 differences: 2 only in left, 0 only in right, 0 changed, 0 type changed\n" "" scan reserved_a reserved_b)
+expect(reserved_state_not_copied 0 "${first_sync}mkdir         sub/.bridge/\ncopy          sub/.bridge/inner.txt\nsynced: 1 copied, 0 updated, 1 folder created\n" "" sync reserved_a reserved_b)
+file(READ "${TMP}/reserved_b/.bridge/state.txt" reserved_state)
+if(NOT reserved_state STREQUAL "right state")
+  message(FATAL_ERROR "reserved_state_untouched: dest state was changed")
+endif()
 
 # Empty folders on both sides.
 file(MAKE_DIRECTORY "${TMP}/empty_a" "${TMP}/empty_b")
@@ -173,9 +189,9 @@ function(expect_same_bytes label a b)
 endfunction()
 
 # Identical folders: nothing to do.
-expect(sync_identical 0 "nothing to copy\n" "" sync same_a same_b)
-expect(sync_both_empty 0 "nothing to copy\n" "" sync empty_a empty_b)
-expect(sync_same_folder_twice 0 "nothing to copy\n" "" sync same_a same_a)
+expect(sync_identical 0 "${first_sync}nothing to copy\n" "" sync same_a same_b)
+expect(sync_both_empty 0 "${first_sync}nothing to copy\n" "" sync empty_a empty_b)
+expect(sync_same_folder_twice 0 "${first_sync}nothing to copy\n" "" sync same_a same_a)
 expect(sync_trailing_slash 0 "nothing to copy\n" "" sync same_a/ same_b/)
 
 # New files and changed files are copied, new nested folders are made,
@@ -188,7 +204,7 @@ put(ow_d/a/ch.txt "dest version\n")
 put(ow_d/keep.txt "keep\n")
 put(ow_s/blank.txt "")
 configure_file("${SRC}/tests/data/bin_ff.dat" "${TMP}/ow_s/bin.dat" COPYONLY)
-expect(sync_one_way 0 "mkdir         a/b/\ncopy          a/b/c.txt\nupdate        a/ch.txt\ncopy          bin.dat\ncopy          blank.txt\nmkdir         empty/\ncopy          new.txt\nsynced: 4 copied, 1 updated, 2 folders created\n" "" sync ow_s ow_d)
+expect(sync_one_way 0 "${first_sync}mkdir         a/b/\ncopy          a/b/c.txt\nupdate        a/ch.txt\ncopy          bin.dat\ncopy          blank.txt\nmkdir         empty/\ncopy          new.txt\nsynced: 4 copied, 1 updated, 2 folders created\n" "" sync ow_s ow_d)
 expect_text(sync_one_way ow_d/new.txt "new\n")
 expect_text(sync_one_way ow_d/a/b/c.txt "deep\n")
 expect_text(sync_one_way ow_d/a/ch.txt "source\n")
@@ -205,17 +221,17 @@ expect(sync_left_dest_only 1 "right-only    keep.txt\n1 difference: 0 only in le
 # A missing dest folder is created, with parents.
 file(MAKE_DIRECTORY "${TMP}/md_s/sub")
 put(md_s/sub/f.txt "f\n")
-expect(sync_missing_dest 0 "mkdir         sub/\ncopy          sub/f.txt\nsynced: 1 copied, 0 updated, 1 folder created\n" "" sync md_s backups/md_d)
+expect(sync_missing_dest 0 "${first_sync}mkdir         sub/\ncopy          sub/f.txt\nsynced: 1 copied, 0 updated, 1 folder created\n" "" sync md_s backups/md_d)
 expect_text(sync_missing_dest backups/md_d/sub/f.txt "f\n")
 file(MAKE_DIRECTORY "${TMP}/md_empty")
-expect(sync_missing_dest_empty_source 0 "nothing to copy\n" "" sync md_empty md_new)
+expect(sync_missing_dest_empty_source 0 "${first_sync}nothing to copy\n" "" sync md_empty md_new)
 expect_dir(sync_missing_dest_empty_source md_new)
 
 # Only updates.
 file(MAKE_DIRECTORY "${TMP}/up_s" "${TMP}/up_d")
 put(up_s/one.txt "1")
 put(up_d/one.txt "2")
-expect(sync_update_only 0 "update        one.txt\nsynced: 0 copied, 1 updated, 0 folders created\n" "" sync up_s up_d)
+expect(sync_update_only 0 "${first_sync}update        one.txt\nsynced: 0 copied, 1 updated, 0 folders created\n" "" sync up_s up_d)
 expect_text(sync_update_only up_d/one.txt "1")
 
 # Binary files: a changed binary file with NUL bytes is replaced whole,
@@ -225,7 +241,7 @@ configure_file("${SRC}/tests/data/bin_fe.dat" "${TMP}/bin_s/b.dat" COPYONLY)
 configure_file("${SRC}/tests/data/bin_ff.dat" "${TMP}/bin_d/b.dat" COPYONLY)
 put(bin_d/long.dat "0123456789")
 configure_file("${SRC}/tests/data/bin_ff.dat" "${TMP}/bin_s/long.dat" COPYONLY)
-expect(sync_binary 0 "update        b.dat\nupdate        long.dat\nsynced: 0 copied, 2 updated, 0 folders created\n" "" sync bin_s bin_d)
+expect(sync_binary 0 "${first_sync}update        b.dat\nupdate        long.dat\nsynced: 0 copied, 2 updated, 0 folders created\n" "" sync bin_s bin_d)
 expect_same_bytes(sync_binary bin_s/b.dat bin_d/b.dat)
 expect_same_bytes(sync_binary bin_s/long.dat bin_d/long.dat)
 
@@ -234,21 +250,21 @@ file(MAKE_DIRECTORY "${TMP}/tc_s/x" "${TMP}/tc_d")
 put(tc_s/x/in.txt "in\n")
 put(tc_s/other.txt "other\n")
 put(tc_d/x "file\n")
-expect(sync_folder_over_file 1 "" "bridge: conflict at x: a file on one side and a folder on the other\nbridge: sync stopped and copied nothing\n" sync tc_s tc_d)
+expect(sync_folder_over_file 1 "" "bridge: conflict at x: a file on one side and a folder on the other\nbridge: sync stopped and copied nothing\nbridge: last-sync record was not updated\n" sync tc_s tc_d)
 expect_text(sync_folder_over_file tc_d/x "file\n")
 expect_missing(sync_folder_over_file tc_d/other.txt)
 
 file(MAKE_DIRECTORY "${TMP}/tf_d/x/y" "${TMP}/tf_s")
 put(tf_s/x "file\n")
 put(tf_d/x/y/z.txt "z\n")
-expect(sync_file_over_folder 1 "" "bridge: conflict at x: a file on one side and a folder on the other\nbridge: sync stopped and copied nothing\n" sync tf_s tf_d)
+expect(sync_file_over_folder 1 "" "bridge: conflict at x: a file on one side and a folder on the other\nbridge: sync stopped and copied nothing\nbridge: last-sync record was not updated\n" sync tf_s tf_d)
 expect_text(sync_file_over_folder tf_d/x/y/z.txt "z\n")
 
 file(MAKE_DIRECTORY "${TMP}/tm_s/p/q" "${TMP}/tm_d/p" "${TMP}/tm_s/r")
 put(tm_s/a.txt "a")
 put(tm_d/p/q "q")
 put(tm_d/r "r")
-expect(sync_two_conflicts 1 "" "bridge: conflict at p/q: a file on one side and a folder on the other\nbridge: conflict at r: a file on one side and a folder on the other\nbridge: sync stopped and copied nothing\n" sync tm_s tm_d)
+expect(sync_two_conflicts 1 "" "bridge: conflict at p/q: a file on one side and a folder on the other\nbridge: conflict at r: a file on one side and a folder on the other\nbridge: sync stopped and copied nothing\nbridge: last-sync record was not updated\n" sync tm_s tm_d)
 expect_missing(sync_two_conflicts tm_d/a.txt)
 
 # Bad roots.
@@ -267,14 +283,14 @@ expect(sync_unknown_option 2 "" "bridge: unknown option '--dry' for sync (use --
 # "--" lets a folder name start with a dash.
 file(MAKE_DIRECTORY "${TMP}/-ds" "${TMP}/-dd")
 put(-ds/f.txt "f\n")
-expect(sync_dash_folder 0 "copy          f.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync -- -ds -dd)
+expect(sync_dash_folder 0 "${first_sync}copy          f.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync -- -ds -dd)
 expect_text(sync_dash_folder -dd/f.txt "f\n")
 expect(sync_dash_folder_without_dashes 2 "" "bridge: unknown option '-ds' for sync (use -- before a folder name starting with '-')\n${usage}" sync -ds -dd)
 
 # Folder names with spaces.
 file(MAKE_DIRECTORY "${TMP}/sp s" "${TMP}/sp d")
 put("sp s/my file.txt" "1\n")
-expect(sync_spaced_names 0 "copy          my file.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync "sp s" "sp d")
+expect(sync_spaced_names 0 "${first_sync}copy          my file.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync "sp s" "sp d")
 expect_text(sync_spaced_names "sp d/my file.txt" "1\n")
 
 # Broken links and folders that cannot be written, where they can be made.
@@ -289,9 +305,10 @@ if(NOT WIN32)
     put(ro_s/a.txt "a\n")
     put(ro_s/b.txt "b\n")
     file(CHMOD "${TMP}/ro_d" PERMISSIONS OWNER_READ OWNER_EXECUTE)
-    expect(sync_unwritable_dest 3 "copy          a.txt\ncopy          b.txt\nsynced: 2 copied, 0 updated, 0 folders created\n" "bridge: cannot write dest: a.txt\nbridge: cannot write dest: b.txt\nbridge: sync did not finish\n" sync ro_s ro_d)
+    expect(sync_unwritable_dest 3 "${first_sync}copy          a.txt\ncopy          b.txt\nsynced: 2 copied, 0 updated, 0 folders created\n" "bridge: cannot write dest: a.txt\nbridge: cannot write dest: b.txt\nbridge: sync did not finish; last-sync record was not updated\n" sync ro_s ro_d)
     file(CHMOD "${TMP}/ro_d" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
     expect_missing(sync_unwritable_dest ro_d/a.txt)
+    expect_missing(sync_unwritable_dest_no_record ro_d/.bridge/last-sync.txt)
 
     file(MAKE_DIRECTORY "${TMP}/ur_s")
     put(ur_s/secret.txt "s\n")
@@ -309,7 +326,7 @@ put(pv_s/sub/deep.txt "deep\n")
 put(pv_s/ch.txt "source\n")
 put(pv_d/ch.txt "dest\n")
 put(pv_d/keep.txt "keep\n")
-expect(preview_changes 0 "update        ch.txt\ncopy          new.txt\nmkdir         sub/\ncopy          sub/deep.txt\npreview: 2 to copy, 1 to update, 1 folder to create (nothing changed)\n" "" sync --preview pv_s pv_d)
+expect(preview_changes 0 "${first_sync}update        ch.txt\ncopy          new.txt\nmkdir         sub/\ncopy          sub/deep.txt\npreview: 2 to copy, 1 to update, 1 folder to create (nothing changed)\n" "" sync --preview pv_s pv_d)
 expect_missing(preview_changes pv_d/new.txt)
 expect_missing(preview_changes pv_d/sub)
 expect_text(preview_changes pv_d/ch.txt "dest\n")
@@ -323,12 +340,12 @@ expect(preview_empty 0 "preview: nothing to copy (nothing changed)\n" "" sync --
 
 
 # Preview does not create a missing dest folder.
-expect(preview_missing_dest 0 "preview: dest folder 'pv_new' would be created\ncopy          ch.txt\ncopy          new.txt\nmkdir         sub/\ncopy          sub/deep.txt\npreview: 3 to copy, 0 to update, 1 folder to create (nothing changed)\n" "" sync --preview pv_s pv_new)
+expect(preview_missing_dest 0 "${first_sync}preview: dest folder 'pv_new' would be created\ncopy          ch.txt\ncopy          new.txt\nmkdir         sub/\ncopy          sub/deep.txt\npreview: 3 to copy, 0 to update, 1 folder to create (nothing changed)\n" "" sync --preview pv_s pv_new)
 expect_missing(preview_missing_dest pv_new)
 
 
 # Preview shows conflicts in the plan and exits 1, changing nothing.
-expect(preview_conflict 1 "copy          other.txt\nconflict      x\ncopy          x/in.txt\npreview: stopped by 1 conflict (nothing changed)\n" "" sync --preview tc_s tc_d)
+expect(preview_conflict 1 "${first_sync}copy          other.txt\nconflict      x\ncopy          x/in.txt\npreview: stopped by 1 conflict (nothing changed)\n" "" sync --preview tc_s tc_d)
 expect_missing(preview_conflict tc_d/other.txt)
 expect_text(preview_conflict tc_d/x "file\n")
 
@@ -350,28 +367,28 @@ file(MAKE_DIRECTORY "${TMP}/pm_s" "${TMP}/pm_d")
 put(pm_s/a.txt "a\n")
 put(pm_s/b.txt "b\n")
 put(pm_d/b.txt "old\n")
-expect(preview_matches_sync 0 "copy          a.txt\nupdate        b.txt\npreview: 1 to copy, 1 to update, 0 folders to create (nothing changed)\n" "" sync --preview pm_s pm_d)
+expect(preview_matches_sync 0 "${first_sync}copy          a.txt\nupdate        b.txt\npreview: 1 to copy, 1 to update, 0 folders to create (nothing changed)\n" "" sync --preview pm_s pm_d)
 expect_missing(preview_matches_sync pm_d/a.txt)
-expect(preview_then_sync 0 "copy          a.txt\nupdate        b.txt\nsynced: 1 copied, 1 updated, 0 folders created\n" "" sync pm_s pm_d)
+expect(preview_then_sync 0 "${first_sync}copy          a.txt\nupdate        b.txt\nsynced: 1 copied, 1 updated, 0 folders created\n" "" sync pm_s pm_d)
 expect(preview_after_sync 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview pm_s pm_d)
 
 
 # A repeated preview flag is accepted, and preview ignores dest-only files.
 expect(preview_repeated_flag 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview --preview pm_s pm_d)
 put(pm_d/extra.txt "extra\n")
-expect(preview_dest_only 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview pm_s pm_d)
+expect(preview_dest_only 0 "new-right     extra.txt\npreview: nothing to copy (nothing changed)\n" "" sync --preview pm_s pm_d)
 expect_text(preview_dest_only pm_d/extra.txt "extra\n")
 
 
 # Preview of a sync into an empty dest lists every file.
 file(MAKE_DIRECTORY "${TMP}/pe_d")
-expect(preview_into_empty 0 "copy          ch.txt\ncopy          new.txt\nmkdir         sub/\ncopy          sub/deep.txt\npreview: 3 to copy, 0 to update, 1 folder to create (nothing changed)\n" "" sync --preview pv_s pe_d)
+expect(preview_into_empty 0 "${first_sync}copy          ch.txt\ncopy          new.txt\nmkdir         sub/\ncopy          sub/deep.txt\npreview: 3 to copy, 0 to update, 1 folder to create (nothing changed)\n" "" sync --preview pv_s pe_d)
 expect_missing(preview_into_empty pe_d/ch.txt)
 
 
 # Preview does not touch the source either.
 expect_text(preview_source_untouched pv_s/ch.txt "source\n")
-expect(preview_same_folder 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview pv_s pv_s)
+expect(preview_same_folder 0 "${first_sync}preview: nothing to copy (nothing changed)\n" "" sync --preview pv_s pv_s)
 
 # Ignore a literal path on both sides, without hiding other differences.
 put(ignore_scan_left/skip.txt "left bytes")
@@ -380,7 +397,7 @@ put(ignore_scan_left/show.txt "only left")
 expect(ignore_scan_literal 1 "left-only     show.txt\n1 difference: 1 only in left, 0 only in right, 0 changed, 0 type changed\n" "" scan --ignore skip.txt ignore_scan_left ignore_scan_right)
 
 # A changed ignored destination file keeps its original bytes.
-expect(ignore_sync_literal 0 "copy          show.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync --ignore skip.txt ignore_scan_left ignore_scan_right)
+expect(ignore_sync_literal 0 "${first_sync}copy          show.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync --ignore skip.txt ignore_scan_left ignore_scan_right)
 expect_text(ignore_sync_literal ignore_scan_right/skip.txt "right bytes")
 expect_text(ignore_sync_literal ignore_scan_right/show.txt "only left")
 
@@ -388,7 +405,7 @@ expect_text(ignore_sync_literal ignore_scan_right/show.txt "only left")
 put(ignore_tree_s/cache/deep/a.txt "source")
 put(ignore_tree_d/cache/deep/a.txt "dest")
 put(ignore_tree_s/cache2/b.txt "included")
-expect(ignore_tree 0 "mkdir         cache2/\ncopy          cache2/b.txt\nsynced: 1 copied, 0 updated, 1 folder created\n" "" sync --ignore cache ignore_tree_s ignore_tree_d)
+expect(ignore_tree 0 "${first_sync}mkdir         cache2/\ncopy          cache2/b.txt\nsynced: 1 copied, 0 updated, 1 folder created\n" "" sync --ignore cache ignore_tree_s ignore_tree_d)
 expect_text(ignore_tree ignore_tree_d/cache/deep/a.txt "dest")
 expect_text(ignore_tree ignore_tree_d/cache2/b.txt "included")
 
@@ -438,13 +455,13 @@ expect(ignore_explicit_dashed_file 0 "no differences\n" "" scan --ignore-file ./
 # skipped without a stat/read failure just like an ignored file.
 if(NOT WIN32)
   expect(ignore_broken_link_scan 0 "no differences\n" "" scan --ignore broken empty_a broken_b)
-  expect(ignore_broken_link_sync 0 "nothing to copy\n" "" sync --ignore broken bl_s bl_d)
+  expect(ignore_broken_link_sync 0 "${first_sync}nothing to copy\n" "" sync --ignore broken bl_s bl_d)
 endif()
 
 # One rule applies symmetrically even when one side has a file and
 # the other side has a directory at the same relative name.
 expect(ignore_type_conflict_scan 1 "left-only     other.txt\n1 difference: 1 only in left, 0 only in right, 0 changed, 0 type changed\n" "" scan --ignore x/ tc_s tc_d)
-expect(ignore_type_conflict_sync 0 "copy          other.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync --ignore x/ tc_s tc_d)
+expect(ignore_type_conflict_sync 0 "${first_sync}copy          other.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync --ignore x/ tc_s tc_d)
 expect_text(ignore_conflicting_destination tc_d/x "file\n")
 expect_missing(ignore_directory_never_copied tc_d/x/in.txt)
 
@@ -454,7 +471,7 @@ put(ignore_wild_s/logs/deep/two.log "skip")
 put(ignore_wild_s/logs/deep/keep.txt "copy")
 put(ignore_wild_s/logs/deep/cache/state.bin "skip")
 put(ignore_wild_d/logs/deep/cache/state.bin "preserve")
-expect(ignore_nested_globs 0 "copy          logs/deep/keep.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync --ignore "logs/**/*.log" --ignore "cache/" ignore_wild_s ignore_wild_d)
+expect(ignore_nested_globs 0 "${first_sync}copy          logs/deep/keep.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync --ignore "logs/**/*.log" --ignore "cache/" ignore_wild_s ignore_wild_d)
 expect_missing(ignore_globstar_zero_depth ignore_wild_d/logs/one.log)
 expect_missing(ignore_globstar_nested ignore_wild_d/logs/deep/two.log)
 expect_text(ignore_nested_cache_preserved ignore_wild_d/logs/deep/cache/state.bin "preserve")
@@ -481,9 +498,9 @@ if(EXISTS "${TMP}/ignore_case_d/LOCKED.txt")
   expect_missing(ignore_case_child_not_copied ignore_case_d/protected/fresh.txt)
 else()
   set(ignore_case_distinct_plan "copy          A-earlier.txt\ncopy          LOCKED.txt\nmkdir         PROTECTED/\ncopy          PROTECTED/fresh.txt\n")
-  expect(ignore_case_preview_allows_distinct_paths 0 "${ignore_case_distinct_plan}preview: 3 to copy, 0 to update, 1 folder to create (nothing changed)\n" "" sync --preview --ignore locked.txt --ignore protected/ ignore_case_s ignore_case_d)
+  expect(ignore_case_preview_allows_distinct_paths 0 "${first_sync}${ignore_case_distinct_plan}preview: 3 to copy, 0 to update, 1 folder to create (nothing changed)\n" "" sync --preview --ignore locked.txt --ignore protected/ ignore_case_s ignore_case_d)
   expect_missing(ignore_case_preview_no_write ignore_case_d/A-earlier.txt)
-  expect(ignore_case_sync_allows_distinct_paths 0 "${ignore_case_distinct_plan}synced: 3 copied, 0 updated, 1 folder created\n" "" sync --ignore locked.txt --ignore protected/ ignore_case_s ignore_case_d)
+  expect(ignore_case_sync_allows_distinct_paths 0 "${first_sync}${ignore_case_distinct_plan}synced: 3 copied, 0 updated, 1 folder created\n" "" sync --ignore locked.txt --ignore protected/ ignore_case_s ignore_case_d)
   expect_text(ignore_case_distinct_file_copied ignore_case_d/LOCKED.txt "replace")
   expect_text(ignore_case_distinct_child_copied ignore_case_d/PROTECTED/fresh.txt "new child")
 endif()
@@ -507,16 +524,16 @@ expect(permission_scan_default 0 "no differences\n" "" scan permissions_left per
 
 if(POSIX_MODES)
   set(mode_line "chmod         keep.txt (mode 0750 -> 0640)\n")
-  expect(permission_preview 0 "${mode_line}preview: 0 to copy, 0 to update, 0 folders to create, 1 mode-only (nothing changed)\n" "" sync --preview --permissions permissions_left permissions_right)
+  expect(permission_preview 0 "${first_sync}${mode_line}preview: 0 to copy, 0 to update, 0 folders to create, 1 mode-only (nothing changed)\n" "" sync --preview --permissions permissions_left permissions_right)
   expect(permission_preview_keeps_mode 1 "mode          keep.txt (mode 0640 -> 0750)\n1 difference: 0 only in left, 0 only in right, 0 changed, 0 type changed, 1 permission-only\n" "" scan --permissions permissions_left permissions_right)
-  expect(permission_only_sync 0 "${mode_line}synced: 0 copied, 0 updated, 0 folders created, 1 mode-only\n" "" sync --permissions permissions_left permissions_right)
+  expect(permission_only_sync 0 "${first_sync}${mode_line}synced: 0 copied, 0 updated, 0 folders created, 1 mode-only\n" "" sync --permissions permissions_left permissions_right)
   expect(permission_only_after_sync 0 "no differences\n" "" scan --permissions permissions_left permissions_right)
   expect_text(permission_only_keeps_content permissions_right/keep.txt "same bytes")
 else()
   put(permissions_left/new.txt "content copied without mode support")
-  expect(permission_skip_preview 0 "copy          new.txt\npreview: 1 to copy, 0 to update, 0 folders to create (nothing changed)\n" "${permission_skip}" sync --permissions --preview permissions_left permissions_right)
+  expect(permission_skip_preview 0 "${first_sync}copy          new.txt\npreview: 1 to copy, 0 to update, 0 folders to create (nothing changed)\n" "${permission_skip}" sync --permissions --preview permissions_left permissions_right)
   expect_missing(permission_skip_preview_no_write permissions_right/new.txt)
-  expect(permission_skip_sync 0 "copy          new.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "${permission_skip}" sync --permissions permissions_left permissions_right)
+  expect(permission_skip_sync 0 "${first_sync}copy          new.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "${permission_skip}" sync --permissions permissions_left permissions_right)
   expect_text(permission_skip_content permissions_right/new.txt "content copied without mode support")
 endif()
 
@@ -535,10 +552,10 @@ if(POSIX_MODES)
     message(FATAL_ERROR "could not establish ordinary copy/update fixture modes")
   endif()
   set(permission_combo_plan "copy          new.txt (mode 0641)\nupdate        update.txt (mode 0640 -> 0750)\n")
-  expect(permission_combo_preview 0 "${permission_combo_plan}preview: 1 to copy, 1 to update, 0 folders to create (nothing changed)\n" "" sync --permissions --ignore excluded.txt --preview permission_combo_s permission_combo_d)
+  expect(permission_combo_preview 0 "${first_sync}${permission_combo_plan}preview: 1 to copy, 1 to update, 0 folders to create (nothing changed)\n" "" sync --permissions --ignore excluded.txt --preview permission_combo_s permission_combo_d)
   expect_missing(permission_combo_preview_no_create permission_combo_d/new.txt)
   expect_text(permission_combo_preview_no_update permission_combo_d/update.txt "old bytes")
-  expect(permission_combo_apply 0 "${permission_combo_plan}synced: 1 copied, 1 updated, 0 folders created\n" "" sync --permissions --ignore excluded.txt permission_combo_s permission_combo_d)
+  expect(permission_combo_apply 0 "${first_sync}${permission_combo_plan}synced: 1 copied, 1 updated, 0 folders created\n" "" sync --permissions --ignore excluded.txt permission_combo_s permission_combo_d)
   expect(permission_combo_synced 0 "no differences\n" "" scan --permissions --ignore excluded.txt permission_combo_s permission_combo_d)
   expect_text(permission_combo_ignore_untouched permission_combo_d/excluded.txt "keep ignored destination")
 endif()
@@ -561,5 +578,299 @@ if(POSIX_MODES)
   file(CREATE_LINK permission_unsafe_d "${TMP}/permission_dest_link" SYMBOLIC)
   expect(permission_dest_link_refused 3 "" "bridge: dest path 'permission_dest_link' is not a real folder\n" sync --permissions --ignore link permission_unsafe_s permission_dest_link)
 endif()
+
+# ------------------------------------------------------- last-sync record
+
+# A damaged record stops sync and preview before anything is copied,
+# and says how to recover.
+file(MAKE_DIRECTORY "${TMP}/ls_s" "${TMP}/ls_d/.bridge")
+put(ls_s/new.txt "new\n")
+put(ls_d/keep.txt "keep\n")
+put(ls_d/.bridge/last-sync.txt "not a record\n")
+set(ls_damaged "bridge: last-sync record 'ls_d/.bridge/last-sync.txt' is damaged: record is truncated\nbridge: nothing was changed; delete that file to treat the next sync as a first sync\n")
+expect(record_damaged_sync 3 "" "${ls_damaged}" sync ls_s ls_d)
+expect(record_damaged_preview 3 "" "${ls_damaged}" sync --preview ls_s ls_d)
+expect_missing(record_damaged_copied_nothing ls_d/new.txt)
+expect_text(record_damaged_left_alone ls_d/.bridge/last-sync.txt "not a record\n")
+
+# A state folder occupied by a file, or a record path occupied by a
+# folder, is damaged too, not a first sync.
+file(MAKE_DIRECTORY "${TMP}/ls_file_d")
+put(ls_file_d/.bridge "occupied")
+expect(record_folder_is_file 3 "" "bridge: last-sync record 'ls_file_d/.bridge/last-sync.txt' is damaged: '.bridge' in the dest folder is not a folder\nbridge: nothing was changed; delete that file to treat the next sync as a first sync\n" sync ls_s ls_file_d)
+file(MAKE_DIRECTORY "${TMP}/ls_dir_d/.bridge/last-sync.txt")
+expect(record_is_folder 3 "" "bridge: last-sync record 'ls_dir_d/.bridge/last-sync.txt' is damaged: the record is a folder\nbridge: nothing was changed; delete that file to treat the next sync as a first sync\n" sync ls_s ls_dir_d)
+
+# A well-formed empty record loads and the sync proceeds.
+put(ls_d/.bridge/last-sync.txt "bridge-last-sync 1\nchecksum 483e7b28\n")
+expect(record_empty_loads 0 "new-right     keep.txt\ncopy          new.txt (new-left)\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync ls_s ls_d)
+expect_text(record_empty_loads ls_d/new.txt "new\n")
+
+# The sync above wrote a record holding both sides' states, including
+# the dest-only file as known on the right and absent on the left.
+# Fixture files hold CRLF on Windows, so sizes and fingerprints differ.
+if(WIN32)
+  expect_text(record_written ls_d/.bridge/last-sync.txt "bridge-last-sync 1\n-\tf:6:0634db17\tkeep.txt\nf:5:f67533da\tf:5:f67533da\tnew.txt\nchecksum 0c71e163\n")
+else()
+  expect_text(record_written ls_d/.bridge/last-sync.txt "bridge-last-sync 1\n-\tf:5:840ab20e\tkeep.txt\nf:4:6daa25f9\tf:4:6daa25f9\tnew.txt\nchecksum b0decbd7\n")
+endif()
+expect(record_second_sync_quiet 0 "nothing to copy\n" "" sync ls_s ls_d)
+expect(record_scan_ignores_record 1 "right-only    keep.txt\n1 difference: 0 only in left, 1 only in right, 0 changed, 0 type changed\n" "" scan ls_s ls_d)
+
+# Preview never writes the record or its folder.
+file(MAKE_DIRECTORY "${TMP}/pvrec_s" "${TMP}/pvrec_d")
+put(pvrec_s/a.txt "a\n")
+expect(record_preview_note 0 "${first_sync}copy          a.txt\npreview: 1 to copy, 0 to update, 0 folders to create (nothing changed)\n" "" sync --preview pvrec_s pvrec_d)
+expect_missing(record_preview_writes_nothing pvrec_d/.bridge)
+expect(record_preview_then_sync 0 "${first_sync}copy          a.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync pvrec_s pvrec_d)
+expect_dir(record_sync_creates_folder pvrec_d/.bridge)
+expect_missing(record_temp_left_behind pvrec_d/.bridge/last-sync.txt.tmp)
+
+# With a record in place, the next sync names which side moved.
+file(MAKE_DIRECTORY "${TMP}/det_s" "${TMP}/det_d")
+put(det_s/a.txt "a1\n")
+put(det_s/b.txt "b1\n")
+put(det_s/c.txt "c1\n")
+expect(detect_first_sync 0 "${first_sync}copy          a.txt\ncopy          b.txt\ncopy          c.txt\nsynced: 3 copied, 0 updated, 0 folders created\n" "" sync det_s det_d)
+expect(detect_no_change 0 "nothing to copy\n" "" sync det_s det_d)
+
+put(det_s/a.txt "a2\n")
+expect(detect_changed_left_preview 0 "update        a.txt (changed-left)\npreview: 0 to copy, 1 to update, 0 folders to create (nothing changed)\n" "" sync --preview det_s det_d)
+expect_text(detect_preview_changed_nothing det_d/a.txt "a1\n")
+expect(detect_changed_left 0 "update        a.txt (changed-left)\nsynced: 0 copied, 1 updated, 0 folders created\n" "" sync det_s det_d)
+
+put(det_d/b.txt "b dest edit\n")
+expect(detect_changed_right 0 "update        b.txt (changed-right)\nsynced: 0 copied, 1 updated, 0 folders created\n" "" sync det_s det_d)
+expect_text(detect_changed_right_source_wins det_d/b.txt "b1\n")
+
+put(det_s/c.txt "c source\n")
+put(det_d/c.txt "c dest\n")
+expect(detect_changed_both 0 "update        c.txt (changed-both)\nsynced: 0 copied, 1 updated, 0 folders created\n" "" sync det_s det_d)
+expect_text(detect_changed_both_source_wins det_d/c.txt "c source\n")
+
+put(det_s/d.txt "d\n")
+put(det_d/e.txt "e\n")
+expect(detect_new_each_side 0 "copy          d.txt (new-left)\nnew-right     e.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync det_s det_d)
+expect(detect_new_right_becomes_known 0 "nothing to copy\n" "" sync det_s det_d)
+
+# A source deletion is reported as a deletion, the dest copy is left
+# alone for now, and it is not reported as new on the next sync.
+file(REMOVE "${TMP}/det_s/a.txt")
+expect(detect_deleted_left 0 "deleted-left  a.txt\nnothing to copy\n" "" sync det_s det_d)
+expect_text(detect_deleted_left_keeps_dest det_d/a.txt "a2\n")
+expect(detect_deleted_left_not_new_again 0 "nothing to copy\n" "" sync det_s det_d)
+
+# A dest deletion is reported as a deletion, not as a new source
+# file, and one-way sync restores it from the source.
+file(REMOVE "${TMP}/det_d/b.txt")
+expect(detect_deleted_right 0 "copy          b.txt (deleted-right)\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync det_s det_d)
+expect_text(detect_deleted_right_restored det_d/b.txt "b1\n")
+
+file(REMOVE "${TMP}/det_s/c.txt" "${TMP}/det_d/c.txt")
+expect(detect_deleted_both 0 "deleted-both  c.txt\nnothing to copy\n" "" sync det_s det_d)
+expect(detect_deleted_both_forgotten 0 "nothing to copy\n" "" sync det_s det_d)
+
+# A conflict leaves the record exactly as it was, so the next sync
+# still classifies against the last successful baseline.
+file(MAKE_DIRECTORY "${TMP}/rec_s" "${TMP}/rec_d")
+put(rec_s/a.txt "a\n")
+expect(record_before_conflict 0 "${first_sync}copy          a.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync rec_s rec_d)
+file(READ "${TMP}/rec_d/.bridge/last-sync.txt" record_before)
+file(MAKE_DIRECTORY "${TMP}/rec_s/x")
+put(rec_s/x/in.txt "in\n")
+put(rec_d/x "file\n")
+expect(record_conflict_stops 1 "" "bridge: conflict at x: a file on one side and a folder on the other\nbridge: sync stopped and copied nothing\nbridge: last-sync record was not updated\n" sync rec_s rec_d)
+file(READ "${TMP}/rec_d/.bridge/last-sync.txt" record_after)
+if(NOT record_after STREQUAL record_before)
+  message(FATAL_ERROR "record_conflict_unchanged: record changed across a conflict")
+endif()
+file(REMOVE "${TMP}/rec_d/x")
+expect(record_after_conflict_clears 0 "mkdir         x/ (new-left)\ncopy          x/in.txt (new-left)\nsynced: 1 copied, 0 updated, 1 folder created\n" "" sync rec_s rec_d)
+
+# If the copies land but the record cannot be written, sync says so
+# and exits 3; an unchanged record is not rewritten at all, so a
+# read-only dest with nothing to copy still succeeds.
+if(NOT WIN32)
+  execute_process(COMMAND id -u OUTPUT_VARIABLE record_uid OUTPUT_STRIP_TRAILING_WHITESPACE)
+  if(NOT record_uid STREQUAL "0")
+    file(MAKE_DIRECTORY "${TMP}/rw_s" "${TMP}/rw_d")
+    put(rw_s/a.txt "a1\n")
+    expect(record_rw_first 0 "${first_sync}copy          a.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync rw_s rw_d)
+    file(READ "${TMP}/rw_d/.bridge/last-sync.txt" rw_record_before)
+    file(CHMOD "${TMP}/rw_d/.bridge" PERMISSIONS OWNER_READ OWNER_EXECUTE)
+    put(rw_s/a.txt "a2\n")
+    expect(record_write_fails 3 "update        a.txt (changed-left)\nsynced: 0 copied, 1 updated, 0 folders created\n" "bridge: synced, but the last-sync record could not be written: cannot write the record in 'rw_d/.bridge'\nbridge: the previous record was kept, so the next sync classifies against the older baseline\n" sync rw_s rw_d)
+    expect_text(record_write_fails_copy_landed rw_d/a.txt "a2\n")
+    file(READ "${TMP}/rw_d/.bridge/last-sync.txt" rw_record_after)
+    if(NOT rw_record_after STREQUAL rw_record_before)
+      message(FATAL_ERROR "record_write_fails_keeps_old: record changed despite the failed write")
+    endif()
+    file(CHMOD "${TMP}/rw_d/.bridge" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+    # The copy landed, so both sides now hold the new bytes against
+    # the older record: converged, nothing to copy, record refreshed.
+    expect(record_write_recovers 0 "nothing to copy\n" "" sync rw_s rw_d)
+    file(CHMOD "${TMP}/rw_d" "${TMP}/rw_d/.bridge" PERMISSIONS OWNER_READ OWNER_EXECUTE)
+    expect(record_identical_not_rewritten 0 "nothing to copy\n" "" sync rw_s rw_d)
+    file(CHMOD "${TMP}/rw_d" "${TMP}/rw_d/.bridge" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+  endif()
+endif()
+
+# Ignore rules apply to the record: ignored paths are not recorded,
+# and a recorded path that becomes ignored is dropped, not deleted.
+file(MAKE_DIRECTORY "${TMP}/ig_s" "${TMP}/ig_d")
+put(ig_s/a.txt "a\n")
+put(ig_s/skip.txt "skip\n")
+expect(record_ignore_first 0 "${first_sync}copy          a.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync --ignore skip.txt ig_s ig_d)
+file(READ "${TMP}/ig_d/.bridge/last-sync.txt" ig_record)
+string(FIND "${ig_record}" "skip.txt" ig_skip_at)
+if(NOT ig_skip_at EQUAL -1)
+  message(FATAL_ERROR "record_ignore_not_recorded: ignored path is in the record")
+endif()
+expect(record_ignore_unignored_is_new 0 "copy          skip.txt (new-left)\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync ig_s ig_d)
+file(REMOVE "${TMP}/ig_s/skip.txt")
+expect(record_ignore_drops_not_deletes 0 "nothing to copy\n" "" sync --ignore skip.txt ig_s ig_d)
+file(READ "${TMP}/ig_d/.bridge/last-sync.txt" ig_record_after)
+string(FIND "${ig_record_after}" "skip.txt" ig_skip_after_at)
+if(NOT ig_skip_after_at EQUAL -1)
+  message(FATAL_ERROR "record_ignore_dropped: ignored path stayed in the record")
+endif()
+expect(record_ignore_then_unignored 0 "new-right     skip.txt\nnothing to copy\n" "" sync ig_s ig_d)
+expect(record_ignore_known_again 0 "nothing to copy\n" "" sync ig_s ig_d)
+
+# Permission mode treats the record like any other path it writes:
+# no following links into or out of the state folder.
+if(POSIX_MODES)
+  file(MAKE_DIRECTORY "${TMP}/pmrec_s" "${TMP}/pmrec_d")
+  put(pmrec_s/a.txt "a1\n")
+  execute_process(COMMAND chmod 640 "${TMP}/pmrec_s/a.txt")
+  expect(record_permissions_first 0 "${first_sync}copy          a.txt (mode 0640)\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync --permissions pmrec_s pmrec_d)
+  expect_dir(record_permissions_folder pmrec_d/.bridge)
+  execute_process(COMMAND stat -c %a "${TMP}/pmrec_d/.bridge/last-sync.txt" OUTPUT_VARIABLE record_mode OUTPUT_STRIP_TRAILING_WHITESPACE)
+  if(NOT record_mode STREQUAL "644")
+    message(FATAL_ERROR "record_permissions_mode: record mode is ${record_mode}, wanted 644")
+  endif()
+  expect(record_permissions_second 0 "nothing to copy\n" "" sync --permissions pmrec_s pmrec_d)
+  put(pmrec_s/a.txt "a2\n")
+  execute_process(COMMAND chmod 600 "${TMP}/pmrec_s/a.txt")
+  expect(record_permissions_changed 0 "update        a.txt (mode 0640 -> 0600, changed-left)\nsynced: 0 copied, 1 updated, 0 folders created\n" "" sync --permissions pmrec_s pmrec_d)
+
+  file(MAKE_DIRECTORY "${TMP}/pmrec_link_d/.bridge")
+  put(pmrec_outside.txt "outside\n")
+  file(CREATE_LINK ../../pmrec_outside.txt "${TMP}/pmrec_link_d/.bridge/last-sync.txt" SYMBOLIC)
+  expect(record_permissions_link_rejected 3 "" "bridge: last-sync record 'pmrec_link_d/.bridge/last-sync.txt' is damaged: the record is not a regular file\nbridge: nothing was changed; delete that file to treat the next sync as a first sync\n" sync --permissions pmrec_s pmrec_link_d)
+  expect_text(record_permissions_outside_untouched pmrec_outside.txt "outside\n")
+  expect_missing(record_permissions_link_copied_nothing pmrec_link_d/a.txt)
+
+  file(MAKE_DIRECTORY "${TMP}/pmrec_folder_d" "${TMP}/pmrec_elsewhere")
+  file(CREATE_LINK ../pmrec_elsewhere "${TMP}/pmrec_folder_d/.bridge" SYMBOLIC)
+  expect(record_permissions_folder_link_rejected 3 "" "bridge: last-sync record 'pmrec_folder_d/.bridge/last-sync.txt' is damaged: '.bridge' in the dest folder is not a real folder\nbridge: nothing was changed; delete that file to treat the next sync as a first sync\n" sync --permissions pmrec_s pmrec_folder_d)
+  expect_missing(record_permissions_elsewhere_untouched pmrec_elsewhere/last-sync.txt)
+endif()
+
+# Folder deletions classify per path, folders included.
+file(MAKE_DIRECTORY "${TMP}/dir_s/sub" "${TMP}/dir_s/empty" "${TMP}/dir_d")
+put(dir_s/sub/inner.txt "inner\n")
+expect(record_dir_first 0 "${first_sync}mkdir         empty/\nmkdir         sub/\ncopy          sub/inner.txt\nsynced: 1 copied, 0 updated, 2 folders created\n" "" sync dir_s dir_d)
+file(REMOVE_RECURSE "${TMP}/dir_s/sub" "${TMP}/dir_s/empty")
+expect(record_dir_deleted_left 0 "deleted-left  empty/\ndeleted-left  sub/\ndeleted-left  sub/inner.txt\nnothing to copy\n" "" sync dir_s dir_d)
+expect_text(record_dir_deleted_left_keeps_dest dir_d/sub/inner.txt "inner\n")
+file(MAKE_DIRECTORY "${TMP}/dir2_s/sub" "${TMP}/dir2_d")
+put(dir2_s/sub/inner.txt "inner\n")
+expect(record_dir2_first 0 "${first_sync}mkdir         sub/\ncopy          sub/inner.txt\nsynced: 1 copied, 0 updated, 1 folder created\n" "" sync dir2_s dir2_d)
+file(REMOVE_RECURSE "${TMP}/dir2_d/sub")
+expect(record_dir_deleted_right 0 "mkdir         sub/ (deleted-right)\ncopy          sub/inner.txt (deleted-right)\nsynced: 1 copied, 0 updated, 1 folder created\n" "" sync dir2_s dir2_d)
+
+# A file replaced by a folder on the source side is a changed-left
+# conflict, and the record is not advanced past it.
+file(MAKE_DIRECTORY "${TMP}/kind_s" "${TMP}/kind_d")
+put(kind_s/t.txt "t\n")
+expect(record_kind_first 0 "${first_sync}copy          t.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync kind_s kind_d)
+file(REMOVE "${TMP}/kind_s/t.txt")
+file(MAKE_DIRECTORY "${TMP}/kind_s/t.txt")
+put(kind_s/t.txt/inner.txt "inner\n")
+expect(record_kind_preview 1 "conflict      t.txt (changed-left)\ncopy          t.txt/inner.txt (new-left)\npreview: stopped by 1 conflict (nothing changed)\n" "" sync --preview kind_s kind_d)
+expect(record_kind_conflict 1 "" "bridge: conflict at t.txt: a file on one side and a folder on the other\nbridge: sync stopped and copied nothing\nbridge: last-sync record was not updated\n" sync kind_s kind_d)
+
+# Paths with spaces survive the record round trip everywhere, and a
+# tab in a path does too where the filesystem allows one in a name.
+# Windows forbids control characters in file names, tab included, so
+# the tab fixture only runs where it can be created.
+file(MAKE_DIRECTORY "${TMP}/tab_s" "${TMP}/tab_d")
+put("tab_s/my file.txt" "spaced\n")
+if(NOT WIN32)
+  put("tab_s/a\tb.txt" "tabbed\n")
+  expect(record_tab_first 0 "${first_sync}copy          a\tb.txt\ncopy          my file.txt\nsynced: 2 copied, 0 updated, 0 folders created\n" "" sync tab_s tab_d)
+  file(READ "${TMP}/tab_d/.bridge/last-sync.txt" tab_record)
+  string(FIND "${tab_record}" "a\\tb.txt" tab_escaped_at)
+  if(tab_escaped_at EQUAL -1)
+    message(FATAL_ERROR "record_tab_escaped: tab path is not escaped in the record")
+  endif()
+else()
+  expect(record_tab_first 0 "${first_sync}copy          my file.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync tab_s tab_d)
+endif()
+expect(record_tab_second 0 "nothing to copy\n" "" sync tab_s tab_d)
+if(NOT WIN32)
+  put("tab_s/a\tb.txt" "tabbed again\n")
+  expect(record_tab_changed 0 "update        a\tb.txt (changed-left)\nsynced: 0 copied, 1 updated, 0 folders created\n" "" sync tab_s tab_d)
+else()
+  put("tab_s/my file.txt" "spaced again\n")
+  expect(record_tab_changed 0 "update        my file.txt (changed-left)\nsynced: 0 copied, 1 updated, 0 folders created\n" "" sync tab_s tab_d)
+endif()
+
+# Deleting the record is the recovery path: the next sync is a
+# first sync again and writes a fresh record.
+file(MAKE_DIRECTORY "${TMP}/heal_s" "${TMP}/heal_d")
+put(heal_s/a.txt "a1\n")
+expect(record_heal_first 0 "${first_sync}copy          a.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync heal_s heal_d)
+file(REMOVE "${TMP}/heal_d/.bridge/last-sync.txt")
+expect(record_missing_is_first_sync 0 "${first_sync}nothing to copy\n" "" sync heal_s heal_d)
+expect(record_missing_recreated 0 "nothing to copy\n" "" sync heal_s heal_d)
+
+# A tampered record fails its checksum and stops the sync; deleting
+# it recovers, at the cost of one first sync without labels.
+file(READ "${TMP}/heal_d/.bridge/last-sync.txt" heal_record)
+string(REGEX REPLACE "f:[0-9]+:" "f:99:" heal_tampered "${heal_record}")
+file(WRITE "${TMP}/heal_d/.bridge/last-sync.txt" "${heal_tampered}")
+put(heal_s/a.txt "a2\n")
+expect(record_tampered 3 "" "bridge: last-sync record 'heal_d/.bridge/last-sync.txt' is damaged: record checksum does not match its contents\nbridge: nothing was changed; delete that file to treat the next sync as a first sync\n" sync heal_s heal_d)
+expect_text(record_tampered_copied_nothing heal_d/a.txt "a1\n")
+file(REMOVE "${TMP}/heal_d/.bridge/last-sync.txt")
+expect(record_tamper_recovery 0 "${first_sync}update        a.txt\nsynced: 0 copied, 1 updated, 0 folders created\n" "" sync heal_s heal_d)
+
+# A truncated record is damaged, never half-read.
+file(WRITE "${TMP}/heal_d/.bridge/last-sync.txt" "bridge-last-sync 1\nf:3:")
+expect(record_truncated 3 "" "bridge: last-sync record 'heal_d/.bridge/last-sync.txt' is damaged: record is truncated\nbridge: nothing was changed; delete that file to treat the next sync as a first sync\n" sync --preview heal_s heal_d)
+
+# Empty and same-folder syncs still establish a record.
+file(MAKE_DIRECTORY "${TMP}/bare_s")
+expect(record_missing_dest_empty 0 "${first_sync}nothing to copy\n" "" sync bare_s bare_d)
+expect_text(record_empty_written bare_d/.bridge/last-sync.txt "bridge-last-sync 1\nchecksum 483e7b28\n")
+expect(record_empty_second 0 "nothing to copy\n" "" sync bare_s bare_d)
+put(bare_s/new.txt "new\n")
+expect(record_empty_then_new 0 "copy          new.txt (new-left)\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync bare_s bare_d)
+
+file(MAKE_DIRECTORY "${TMP}/self_sync")
+put(self_sync/a.txt "a1\n")
+expect(record_same_folder 0 "${first_sync}nothing to copy\n" "" sync self_sync self_sync)
+expect_dir(record_same_folder_state self_sync/.bridge)
+expect(record_same_folder_scan 0 "no differences\n" "" scan self_sync self_sync)
+put(self_sync/a.txt "a2\n")
+expect(record_same_folder_change 0 "nothing to copy\n" "" sync self_sync self_sync)
+expect(record_same_folder_settled 0 "nothing to copy\n" "" sync self_sync self_sync)
+
+# Case variants of the reserved folder are reserved too, for
+# case-insensitive filesystems where they are the same folder.
+file(MAKE_DIRECTORY "${TMP}/case_a/.Bridge" "${TMP}/case_b/.BRIDGE")
+put(case_a/.Bridge/state.txt "left")
+put(case_b/.BRIDGE/state.txt "right")
+put(case_a/keep.txt "keep")
+put(case_b/keep.txt "keep")
+expect(record_reserved_case_variants 0 "no differences\n" "" scan case_a case_b)
+# Syncing into a dest whose state folder is a case variant still
+# establishes the record, inside that same folder on a
+# case-insensitive filesystem, and leaves its other contents alone.
+expect(record_case_variant_first_sync 0 "${first_sync}nothing to copy\n" "" sync case_a case_b)
+expect(record_case_variant_second_sync 0 "nothing to copy\n" "" sync case_a case_b)
+expect_text(record_case_variant_state_kept case_b/.BRIDGE/state.txt "right")
 
 message(STATUS "bridge checks passed: ${checks}")

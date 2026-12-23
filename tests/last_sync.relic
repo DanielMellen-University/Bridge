@@ -1,0 +1,129 @@
+use std/os
+use ../src/record
+
+fun expect(label, got, want)
+    if got != want
+        eprint(label + ": got " + str(got) + ", wanted " + str(want))
+        os.exit(1)
+
+# Fingerprints are stable values, not just "different from each other",
+# because records written by one build are read by the next.
+expect("empty fingerprint", record.fingerprint(""), "811c9dc5")
+expect("one letter fingerprint", record.fingerprint("a"), "2ef3db0c")
+expect("line fingerprint", record.fingerprint("hello\n"), "df489d1b")
+expect("same size, last byte differs", record.fingerprint("abc") == record.fingerprint("abd"), false)
+expect("nul byte fingerprint", record.fingerprint(chr(0)), "4ab0f7b7")
+expect("high byte fingerprint", record.fingerprint(chr(255)), "236d9dfe")
+expect("multibyte fingerprint", record.fingerprint("é"), "b2cfcfe4")
+expect("hex padding", record.hex32(255), "000000ff")
+expect("hex zero", record.hex32(0), "00000000")
+
+expect("plain path needs no escaping", record.escape_path("docs/my file.txt"), "docs/my file.txt")
+expect("tab is escaped", record.escape_path("a\tb.txt"), "a\\tb.txt")
+expect("newline is escaped", record.escape_path("a\nb.txt"), "a\\nb.txt")
+expect("backslash is escaped", record.escape_path("a\\b.txt"), "a\\\\b.txt")
+expect("escaped path round trips", record.unescape_path(record.escape_path("x\ty\nz\\w.txt")).path, "x\ty\nz\\w.txt")
+expect("lone backslash is a problem", record.unescape_path("abc\\").problem != "", true)
+expect("unknown escape is a problem", record.unescape_path("a\\qb").problem != "", true)
+expect("good path has no problem", record.unescape_path("docs/a.txt").problem, "")
+
+expect("absent state field", record.encode_state(record.absent_state()), "-")
+expect("folder state field", record.encode_state(record.dir_state()), "d")
+expect("file state field", record.encode_state(record.file_state(12, "0123abcd")), "f:12:0123abcd")
+expect("file state round trips", record.decode_state("f:12:0123abcd").state.size, 12)
+expect("empty file state round trips", record.decode_state("f:0:811c9dc5").problem, "")
+expect("unknown state is a problem", record.decode_state("x").problem != "", true)
+expect("negative size is a problem", record.decode_state("f:-1:0123abcd").problem != "", true)
+expect("leading zero size is a problem", record.decode_state("f:01:0123abcd").problem != "", true)
+expect("short fingerprint is a problem", record.decode_state("f:1:0123abc").problem != "", true)
+expect("upper-case fingerprint is a problem", record.decode_state("f:1:0123ABCD").problem != "", true)
+expect("equal file states", record.equal_state(record.file_state(3, "aaaaaaaa"), record.file_state(3, "aaaaaaaa")), true)
+expect("size alone separates states", record.equal_state(record.file_state(3, "aaaaaaaa"), record.file_state(4, "aaaaaaaa")), false)
+expect("folder is not a file", record.equal_state(record.dir_state(), record.file_state(0, "811c9dc5")), false)
+
+let sample_entries = [
+    {path: "abc.txt", left: record.file_state(3, "b55d4613"), right: record.file_state(3, "b55d4613")},
+    {path: "sub", left: record.dir_state(), right: record.absent_state()},
+]
+expect("record text", record.encode(sample_entries), "bridge-last-sync 1\nf:3:b55d4613\tf:3:b55d4613\tabc.txt\nd\t-\tsub\nchecksum 7f33128d\n")
+expect("empty record text", record.encode([]), "bridge-last-sync 1\nchecksum 483e7b28\n")
+
+fun sealed(body)
+    return body + "checksum " + record.fingerprint(body) + "\n"
+
+let decoded = record.decode(record.encode(sample_entries))
+expect("record round trips without a problem", decoded.problem, "")
+expect("record round trips the left state", decoded.entries["abc.txt"].left.fingerprint, "b55d4613")
+expect("record round trips a one-sided folder", decoded.entries["sub"].right.kind, "absent")
+expect("empty record decodes", record.decode(record.encode([])).problem, "")
+expect("tampered record fails its checksum", record.decode("bridge-last-sync 1\nd\td\tsub\nchecksum 00000000\n").problem != "", true)
+expect("truncated record is a problem", record.decode("bridge-last-sync 1\nd\td\tsub").problem != "", true)
+expect("empty record file is a problem", record.decode("").problem != "", true)
+expect("future version is a problem", record.decode(sealed("bridge-last-sync 2\n")).problem != "", true)
+expect("missing header is a problem", record.decode(sealed("hello\n")).problem != "", true)
+expect("crlf record decodes", record.decode("bridge-last-sync 1" + chr(13) + "\nchecksum 483e7b28" + chr(13) + "\n").problem, "")
+expect("lone carriage return is a problem", record.decode("bridge-last-sync 1" + chr(13) + "x\nchecksum 483e7b28\n").problem != "", true)
+expect("duplicate path is a problem", record.decode(sealed("bridge-last-sync 1\nd\td\ta\nd\td\ta\n")).problem != "", true)
+expect("unsorted paths are a problem", record.decode(sealed("bridge-last-sync 1\nd\td\tb\nd\td\ta\n")).problem != "", true)
+expect("both sides absent is a problem", record.decode(sealed("bridge-last-sync 1\n-\t-\ta\n")).problem != "", true)
+expect("dot-dot path is a problem", record.decode(sealed("bridge-last-sync 1\nd\td\t../a\n")).problem != "", true)
+expect("reserved path is a problem", record.decode(sealed("bridge-last-sync 1\nd\td\t.bridge/x\n")).problem != "", true)
+expect("case variant reserved path is a problem", record.decode(sealed("bridge-last-sync 1\nd\td\t.BRIDGE/x\n")).problem != "", true)
+expect("bad state in a line is a problem", record.decode(sealed("bridge-last-sync 1\nq\td\ta\n")).problem != "", true)
+expect("extra field is a problem", record.decode(sealed("bridge-last-sync 1\nd\td\ta\tb\n")).problem != "", true)
+
+let file_a = record.file_state(3, "aaaaaaaa")
+let file_b = record.file_state(3, "bbbbbbbb")
+let both_a = {path: "x", left: file_a, right: file_a}
+expect("unchanged path", record.classify(both_a, file_a, file_a), "unchanged")
+expect("known one-sided path is unchanged", record.classify({path: "x", left: record.absent_state(), right: file_a}, record.absent_state(), file_a), "unchanged")
+expect("changed on the left", record.classify(both_a, file_b, file_a), "changed-left")
+expect("changed on the right", record.classify(both_a, file_a, file_b), "changed-right")
+expect("new on the left", record.classify(none, file_a, record.absent_state()), "new-left")
+expect("new on the right", record.classify(none, record.absent_state(), file_a), "new-right")
+expect("deleted on the left", record.classify(both_a, record.absent_state(), file_a), "deleted-left")
+expect("deleted on the right", record.classify(both_a, file_a, record.absent_state()), "deleted-right")
+expect("kind change counts as changed", record.classify(both_a, record.dir_state(), file_a), "changed-left")
+expect("changed on both sides", record.classify(both_a, file_b, record.file_state(4, "cccccccc")), "changed-both")
+
+expect("deleted on both sides", record.classify(both_a, record.absent_state(), record.absent_state()), "deleted-both")
+expect("one-sided record deleted", record.classify({path: "x", left: record.absent_state(), right: file_a}, record.absent_state(), record.absent_state()), "deleted-right")
+expect("both sides changed to the same bytes", record.classify(both_a, file_b, file_b), "unchanged")
+expect("both sides new with the same bytes", record.classify(none, file_a, file_a), "unchanged")
+expect("both sides new with different bytes", record.classify(none, file_a, file_b), "changed-both")
+expect("deleted left against changed right", record.classify(both_a, record.absent_state(), file_b), "changed-both")
+expect("changed left against deleted right", record.classify(both_a, file_b, record.absent_state()), "changed-both")
+expect("folder deleted on the left", record.classify({path: "x", left: record.dir_state(), right: record.dir_state()}, record.absent_state(), record.dir_state()), "deleted-left")
+
+use std/files
+use ../src/scan
+use ../src/ignore
+
+# States are built from a real scan, fingerprints included.
+files.remove_tree("last_sync_tmp")
+files.make_dir("last_sync_tmp/root/sub")
+files.write("last_sync_tmp/root/abc.txt", "abc")
+files.write("last_sync_tmp/root/sub/empty.txt", "")
+let state_errors = []
+let states = record.state_map("last_sync_tmp/root", scan.scan("last_sync_tmp/root"), false, state_errors, "source")
+expect("state map reads cleanly", len(state_errors), 0)
+expect("state map folder", states["sub"].kind, "dir")
+expect("state map fingerprint", states["abc.txt"].fingerprint, "b55d4613")
+expect("state map size", states["abc.txt"].size, 3)
+files.remove_tree("last_sync_tmp")
+
+let rows = record.classify_all(
+    {"gone.txt": {path: "gone.txt", left: file_a, right: file_a}, "skip.txt": {path: "skip.txt", left: file_a, right: file_a}},
+    {"fresh.txt": file_a},
+    {"gone.txt": file_a},
+    [ignore.compile("skip.txt")])
+expect("classify_all skips ignored recorded paths", len(rows), 2)
+expect("classify_all rows are in path order", rows[0].path, "fresh.txt")
+expect("classify_all new file row", rows[0].label, "new-left")
+expect("classify_all deletion row", rows[1].label, "deleted-left")
+
+let post = record.post_entries({"a.txt": file_a, "sub": record.dir_state()}, {"a.txt": file_b, "keep.txt": file_b})
+expect("post entries cover both sides", len(post), 3)
+expect("post right side mirrors the left", post[0].right.fingerprint, "aaaaaaaa")
+expect("post keeps a right-only path", post[1].left.kind, "absent")
+expect("post keeps the right-only state", post[1].right.fingerprint, "bbbbbbbb")
