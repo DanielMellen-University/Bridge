@@ -1,6 +1,7 @@
 #include "relic.h"
 #include "atomic_write.h"
 #include "conflict_vault.h"
+#include "trash_native.h"
 #include "two_way_native.h"
 #include <string.h>
 #if defined(BRIDGE_TEST_ATOMIC_ABORT)
@@ -36,7 +37,10 @@ int bridge_atomic_host_mkdir(rl_ctx *cx, rl_value args, rl_value *out) {
 /* Only the standalone CTest fixture can stop itself at this hook. */
 static const char *publication_scope(void *cookie) {
     const int mode = *(const int *)cookie;
-    return mode == 2 ? "conflict" : mode ? "record" : "data";
+    if (mode == 2) return "conflict";
+    if (mode == 3) return "trash-receipt";
+    if (mode == 4) return "trash-payload";
+    return mode ? "record" : "data";
 }
 
 static int confirm_publish_directory(void *cookie) {
@@ -133,6 +137,40 @@ int bridge_atomic_host_conflict_write(rl_ctx *cx, rl_value args, rl_value *out) 
     else if (result == BRIDGE_WRITE_DURABILITY_UNKNOWN) label = "published-uncertain";
     else if (result == BRIDGE_WRITE_METADATA) label = "unsupported-metadata";
     else return rl_fail(cx, "cannot exclusively publish a protected conflict copy");
+    *out = rl_str_new(label, strlen(label));
+    return RL_OK;
+}
+
+int bridge_atomic_host_trash_write(rl_ctx *cx, rl_value args, rl_value *out) {
+    const rl_list *list = arguments(args, 3);
+    const char *root, *relative;
+    struct bridge_write_options opts = {
+#if defined(BRIDGE_POSIX_MODES)
+        0600,
+#else
+        -1,
+#endif
+        1, NULL, NULL, NULL, BRIDGE_TRASH_PRIVATE_WRITE, NULL, 0
+    };
+    if (!list || !(root = path(list->items[0])) || !(relative = path(list->items[1])) ||
+        list->items[2].k != RL_STR)
+        return rl_fail(cx, "trash publication expects root, generated recovery path and bytes");
+    int kind = bridge_trash_path_kind(relative);
+    const rl_str *bytes = (const rl_str *)list->items[2].u.o;
+    if (!kind || bytes->len > (kind == BRIDGE_TRASH_RECEIPT ? BRIDGE_TRASH_RECEIPT_LIMIT : BRIDGE_TW_FILE_LIMIT))
+        return rl_fail(cx, "trash recovery path or size is invalid");
+#if defined(BRIDGE_TEST_ATOMIC_ABORT)
+    int scope = kind == BRIDGE_TRASH_RECEIPT ? 3 : 4;
+    opts.checkpoint = stop_at_phase;
+    opts.cookie = &scope;
+    opts.confirm_directory = confirm_publish_directory;
+#endif
+    int result = bridge_atomic_write(root, relative, bytes->data, bytes->len, &opts);
+    const char *label;
+    if (result == BRIDGE_WRITE_OK) label = "ok";
+    else if (result == BRIDGE_WRITE_DURABILITY_UNKNOWN) label = "published-uncertain";
+    else if (result == BRIDGE_WRITE_METADATA) label = "unsupported-metadata";
+    else return rl_fail(cx, "cannot exclusively publish a protected trash entry");
     *out = rl_str_new(label, strlen(label));
     return RL_OK;
 }

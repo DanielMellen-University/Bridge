@@ -17,3 +17,9 @@ fun conflict_vault(root, create = false)
 
 fun conflict_write(root, path, bytes)
     return host_call("bridge_atomic_conflict_write", [root, path, bytes])
+
+fun trash_vault(root, create = false)
+    return host_call("bridge_tw_trash_vault", [root, create])
+
+fun trash_write(root, path, bytes)
+    return host_call("bridge_atomic_trash_write", [root, path, bytes])

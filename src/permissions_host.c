@@ -36,6 +36,9 @@ int bridge_tw_host_prepare(rl_ctx *cx, rl_value args, rl_value *out);
 
 int bridge_tw_host_conflict_vault(rl_ctx *cx, rl_value args, rl_value *out);
 
+int bridge_atomic_host_trash_write(rl_ctx *cx, rl_value args, rl_value *out);
+int bridge_tw_host_trash_vault(rl_ctx *cx, rl_value args, rl_value *out);
+
 static int named(rl_value v, const char *name) {
     const rl_str *s;
     if (v.k != RL_STR) return 0;
@@ -472,6 +475,10 @@ static int bridge_host_call(rl_ctx *cx, rl_fun *self, int argc,
         return bridge_atomic_host_conflict_write(cx, argv[1], out);
     if (argc == 2 && named(argv[0], "bridge_tw_conflict_vault"))
         return bridge_tw_host_conflict_vault(cx, argv[1], out);
+    if (argc == 2 && named(argv[0], "bridge_atomic_trash_write"))
+        return bridge_atomic_host_trash_write(cx, argv[1], out);
+    if (argc == 2 && named(argv[0], "bridge_tw_trash_vault"))
+        return bridge_tw_host_trash_vault(cx, argv[1], out);
     if (argc == 2 && named(argv[0], "bridge_atomic_kind"))
         return bridge_atomic_host_kind(cx, argv[1], out);
     if (argc == 2 && named(argv[0], "bridge_atomic_mkdir"))
