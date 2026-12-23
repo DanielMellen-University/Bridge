@@ -232,7 +232,7 @@ fun run_sync(rest)
         return
     if dest_missing
         try
-            if with_modes
+            if permissions.supported()
                 permissions.mkdir(dest)
             else
                 files.make_dir(dest)

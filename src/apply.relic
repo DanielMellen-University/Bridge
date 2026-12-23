@@ -14,10 +14,7 @@ fun apply(source_root, dest_root, actions, failures, with_modes = false)
         let target = scan.join(dest_root, a.path)
         try
             if a.kind == "mkdir"
-                if with_modes
-                    permissions.mkdir(target)
-                else
-                    files.make_dir(target)
+                atomic.mkdir(dest_root, a.path)
             else if a.kind == "chmod" and with_modes
                 permissions.set_mode(target, a.mode)
             else if a.kind == "copy" or a.kind == "update"
