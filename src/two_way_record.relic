@@ -73,3 +73,16 @@ fun decode_body(body, pair)
         previous = path.path
         i = i + 1
     return {states: states, problem: ""}
+
+# Keep terminal control characters out of preview and error output.
+fun show_path(path)
+    let out = ""
+    let i = 0
+    while i < len(path)
+        let character = path[i]
+        if ord(character) < 32 or ord(character) == 127
+            out = out + "<" + str(ord(character)) + ">"
+        else
+            out = out + character
+        i = i + 1
+    return out

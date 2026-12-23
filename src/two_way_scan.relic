@@ -1,0 +1,65 @@
+# No link-following traversal or payload retention. Turn each safe
+# file snapshot into a digest, then release its bytes before the next file.
+use std/strings
+use ignore
+use scan
+use atomic
+use two_way_io
+use two_way_plan
+use two_way_record
+
+fun state(root, path, kind)
+    if kind == "missing"
+        return two_way_plan.absent()
+    if kind == "dir"
+        return two_way_plan.directory()
+    if kind != "file"
+        fail("unsafe object")
+    let bytes = two_way_io.read(root, path)
+    return two_way_plan.regular(len(bytes), two_way_io.digest(bytes))
+
+fun capture(root, rules)
+    let out = {states: {}, listed: {}, count: 0, problem: ""}
+    let queue = [{path: "", depth: 0}]
+    let i = 0
+    while i < len(queue)
+        let dir = queue[i]
+        i = i + 1
+        if dir.depth > 128
+            out.problem = "folder depth exceeds the two-way scan limit"
+            return out
+        let names = []
+        try
+            names = two_way_io.list(root, dir.path)
+        catch e
+            out.problem = "could not safely list a folder"
+            return out
+        for name in names
+            if dir.path == "" and strings.lower(name) == ".bridge"
+                next
+            let child = scan.join(dir.path, name)
+            out.count = out.count + 1
+            if out.count > 131072 or len(child) > 4096
+                out.problem = "two-way tree exceeds the supported entry or path limit"
+                return out
+            if child in out.listed
+                out.problem = "directory listing repeated a path during the scan"
+                return out
+            if scan.staging_name(name) or ignore.matches(rules, child)
+                out.listed[child] = "excluded"
+                next
+            if not two_way_record.valid_path(child)
+                out.problem = "a relative path cannot be recorded safely"
+                return out
+            try
+                let kind = atomic.kind(root, child)
+                if kind == "missing" or kind == "unsafe"
+                    fail("unsupported or changed entry")
+                out.states[child] = state(root, child, kind)
+                out.listed[child] = kind
+                if kind == "dir"
+                    append(queue, {path: child, depth: dir.depth + 1})
+            catch e
+                out.problem = "cannot safely snapshot " + two_way_record.show_path(child)
+                return out
+    return out
