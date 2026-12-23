@@ -420,18 +420,20 @@ int bridge_tw_remove_checked(const char *root, const char *relative, const char 
         bridge_stage_close(parent, &stage);
         goto done;
     }
-    const int archive_valid = !guard || guard(cookie);
     /* The rename may have changed ctime. Compare the moved entry with
-     * the still-open original, then re-check bytes and metadata. */
-    if (!archive_valid || fstat(original, &opened) != 0 || fstatat(stage.fd, "payload", &moved, AT_SYMLINK_NOFOLLOW) != 0 ||
-        opened.st_dev != moved.st_dev || opened.st_ino != moved.st_ino ||
-        opened.st_uid != geteuid() || !no_delete_metadata(original) ||
-        (folder ? !S_ISDIR(moved.st_mode) : (!same_file(&opened, &moved) ||
-            !matches_bytes(original, &moved, expected, length))) ||
-        unlinkat(stage.fd, "payload", folder ? AT_REMOVEDIR : 0) != 0) {
+     * the still-open original and check recovery immediately before
+     * retiring it, after the potentially long source byte comparison. */
+    const int source_valid = fstat(original, &opened) == 0 &&
+        fstatat(stage.fd, "payload", &moved, AT_SYMLINK_NOFOLLOW) == 0 &&
+        opened.st_dev == moved.st_dev && opened.st_ino == moved.st_ino &&
+        opened.st_uid == geteuid() && no_delete_metadata(original) &&
+        (folder ? S_ISDIR(moved.st_mode) : (same_file(&opened, &moved) &&
+            matches_bytes(original, &moved, expected, length)));
+    const int archive_valid = source_valid && (!guard || guard(cookie));
+    if (!archive_valid || unlinkat(stage.fd, "payload", folder ? AT_REMOVEDIR : 0) != 0) {
         if (publish(stage.fd, parent, leaf, 1) == 0) {
             bridge_stage_close(parent, &stage);
-            result = archive_valid ? BRIDGE_WRITE_CHANGED : BRIDGE_WRITE_ARCHIVE;
+            result = source_valid && !archive_valid ? BRIDGE_WRITE_ARCHIVE : BRIDGE_WRITE_CHANGED;
         } else {
             /* A concurrent new entry prevented restoration. Keep the
              * displaced object private instead of purging or overwriting. */
