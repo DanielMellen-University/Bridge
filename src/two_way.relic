@@ -252,6 +252,18 @@ fun show_preservation(proposal, retention)
     for item in retention.copies
         print("preserve " + item.side + " " + two_way_record.show_path(item.original) + " -> " + two_way_conflict_store.archive_path(item))
 
+fun conflict_log(left, right, outcome, completed)
+    if len(completed) == 0
+        return ""
+    return journal.append_entry(left, right, false, outcome, completed, true, true)
+
+fun log_failed_conflicts(left, right, outcome, completed)
+    let problem = conflict_log(left, right, outcome, completed)
+    if problem != ""
+        eprint("bridge: completed conflict copies may be missing from the private operation log: " + problem)
+
+fun archive_operation(item) = {kind: "archive-" + item.side, path: item.original}
+
 fun preserve_conflicts(left, right, proposal, preview)
     if len(proposal.conflicts) == 0
         print("no conflicts to preserve; no sync changes applied")
@@ -264,24 +276,37 @@ fun preserve_conflicts(left, right, proposal, preview)
     if len(retention.copies) == 0
         print("no safe file versions to preserve; no sync changes applied")
         return 1
-    if len(retention.copies) > 4096
-        fail("conflict preservation exceeds the bounded copy limit")
+    let journal_plan = []
+    for item in retention.copies
+        append(journal_plan, archive_operation(item))
+    check_journal_budget(left, right, journal_plan)
     two_way_conflict_store.validate_baseline(left, right, proposal)
     two_way_conflict_store.verify_originals(left, right, retention)
     let ordered = two_way_conflict_store.preflight(right, retention)
     if two_way_io.conflict_vault(right, true) != "private"
         fail("cannot create or open the owner-private conflict archive")
-    let written = 0
+    let completed = []
     let reused = 0
     for entry in ordered
+        try
+            two_way_conflict_store.validate_baseline(left, right, proposal)
+            if two_way_conflict_store.apply_one(left, right, entry)
+                append(completed, archive_operation(entry.item))
+            else
+                reused = reused + 1
+        catch e
+            log_failed_conflicts(left, right, "incomplete", completed)
+            fail("after " + str(len(completed)) + " verified conflict copies: " + e.message)
+    try
         two_way_conflict_store.validate_baseline(left, right, proposal)
-        if two_way_conflict_store.apply_one(left, right, entry)
-            written = written + 1
-        else
-            reused = reused + 1
-    two_way_conflict_store.validate_baseline(left, right, proposal)
-    two_way_conflict_store.verify_originals(left, right, retention)
-    print(str(written) + " conflict copies written, " + str(reused) + " already verified")
+        two_way_conflict_store.verify_originals(left, right, retention)
+    catch e
+        log_failed_conflicts(left, right, "verify-error", completed)
+        fail(e.message)
+    let problem = conflict_log(left, right, "conflict-kept", completed)
+    if problem != ""
+        fail("conflict copies were verified, but their private journal was not confirmed: " + problem)
+    print(str(len(completed)) + " conflict copies written, " + str(reused) + " already verified")
     print("conflicts remain; no sync changes applied and last-success record unchanged")
     return 1
 
