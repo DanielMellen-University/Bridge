@@ -1,0 +1,60 @@
+# History is private but still parsed strictly. Never use an arbitrary
+# path, action label, side or order supplied by corrupted metadata.
+use std/strings
+use record
+use two_way_record
+use undo_images
+use undo_head
+use undo_plan
+
+let HEADER = "bridge-undo-manifest 1"
+
+fun baseline_digest(value) = value == "-" or two_way_record.valid_digest(value)
+
+fun encode(tx)
+    let lines = [HEADER, "attempt " + tx.attempt, "mode " + tx.mode, "left " + tx.pair.left, "right " + tx.pair.right,
+                 "baseline-before " + tx.baseline_before, "baseline-after " + tx.baseline_after]
+    for entry in tx.rows
+        append(lines, entry.side + "\t" + undo_images.state_field(entry.before) + "\t" + undo_images.state_field(entry.after) + "\t" + record.escape_path(entry.path))
+    return strings.join(lines, "\n") + "\n"
+
+fun field(line, prefix)
+    if not strings.starts_with(line, prefix)
+        fail("invalid undo manifest header")
+    return slice(line, len(prefix), len(line))
+
+fun decode(text)
+    let lines = strings.split(text, "\n")
+    if len(lines) < 8 or len(lines) > 4104 or lines[0] != HEADER or lines[len(lines) - 1] != ""
+        fail("invalid, truncated or oversized undo manifest")
+    let attempt = field(lines[1], "attempt ")
+    let mode = field(lines[2], "mode ")
+    let pair = {left: field(lines[3], "left "), right: field(lines[4], "right ")}
+    let before = field(lines[5], "baseline-before ")
+    let after = field(lines[6], "baseline-after ")
+    if not undo_head.valid_stamp(attempt) or (mode != "one-way" and mode != "two-way") or not two_way_record.valid_identity(pair.left) or not two_way_record.valid_identity(pair.right) or pair.left == pair.right or not baseline_digest(before) or not two_way_record.valid_digest(after)
+        fail("invalid undo manifest identities or baseline state")
+    let rows = []
+    let seen = {}
+    let i = 7
+    while i < len(lines) - 1
+        let items = strings.split(lines[i], "\t")
+        if len(items) != 4 or (items[0] != "right" and (items[0] != "left" or mode == "one-way"))
+            fail("invalid side in undo manifest")
+        let path = record.unescape_path(items[3])
+        if path.problem != "" or not two_way_record.valid_path(path.path)
+            fail("invalid original path in undo manifest")
+        let key = items[0] + "/" + path.path
+        if key in seen
+            fail("undo manifest contains repeated paths")
+        seen[key] = true
+        let was = undo_images.parse_field(items[1])
+        let now = undo_images.parse_field(items[2])
+        if undo_plan.inverse(was, now) == "unsupported"
+            fail("undo manifest contains an unsupported transition")
+        append(rows, {side: items[0], path: path.path, before: was, after: now})
+        i = i + 1
+    let tx = {attempt: attempt, mode: mode, pair: pair, baseline_before: before, baseline_after: after, rows: rows}
+    if encode(tx) != text
+        fail("undo manifest is not canonical")
+    return tx
