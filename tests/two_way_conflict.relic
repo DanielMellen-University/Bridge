@@ -38,3 +38,21 @@ try
 catch e
     rejected = true
 expect("invented side cannot escape archive", rejected, true)
+
+fun fixture_digest(value) = path_hash
+let left_file = two_way_plan.regular(3, content_a)
+let right_file = two_way_plan.regular(3, content_b)
+let proposal = {pair: {left: "f:1", right: "f:2"},
+                baseline: {status: "ok", states: {"gone": before, "two": before}},
+                actions: [{kind: "conflict", path: "gone", left: absent, right: right_file},
+                          {kind: "to-left", path: "normal", left: absent, right: right_file},
+                          {kind: "conflict", path: "two", left: left_file, right: right_file},
+                          {kind: "conflict", path: "z", left: dir, right: right_file}]}
+let kept = two_way_conflict.plan(proposal, fixture_digest)
+expect("reports supported and unsupported conflicts", len(kept.entries), 3)
+expect("ignored nonconflict action", kept.entries[1].action.path, "two")
+expect("only surviving edit is saved", len(kept.entries[0].copies), 1)
+expect("surviving side labelled", kept.entries[0].copies[0].side, "right")
+expect("left and right filenames are distinct", kept.entries[1].copies[0].name != kept.entries[1].copies[1].name, true)
+expect("unsupported type conflict gets no archive", len(kept.entries[2].copies), 0)
+expect("flat apply plan omits normal sync writes", len(kept.copies), 3)

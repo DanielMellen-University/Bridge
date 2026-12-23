@@ -28,3 +28,28 @@ fun archive_name(side, identity, content)
     if (side != "left" and side != "right") or not two_way_record.valid_digest(identity) or not two_way_record.valid_digest(content)
         fail("invalid conflict archive identity")
     return side + "-" + identity + "-" + content + ".copy"
+
+fun version(side, path, state, identity)
+    return {side: side, original: path, state: state, name: archive_name(side, identity, state.digest)}
+
+# A preservation plan is separate from the normal sync actions. It
+# reports unpreservable conflicts too, without making them writable.
+fun plan(proposal, digest)
+    let entries = []
+    let copies = []
+    for a in proposal.actions
+        if a.kind != "conflict"
+            next
+        let before = two_way_plan.at(proposal.baseline.states, a.path)
+        let kind = classify(proposal.baseline.status == "ok", before, a.left, a.right)
+        let items = []
+        if kind == "both-versions" or kind == "left-version" or kind == "right-version"
+            let identity = digest(identity_input(proposal.pair, a.path))
+            if kind != "right-version"
+                append(items, version("left", a.path, a.left, identity))
+            if kind != "left-version"
+                append(items, version("right", a.path, a.right, identity))
+        append(entries, {action: a, kind: kind, copies: items})
+        for item in items
+            append(copies, item)
+    return {entries: entries, copies: copies}
