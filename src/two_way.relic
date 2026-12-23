@@ -220,9 +220,19 @@ fun log_result(left, right, outcome, completed)
     if problem != "" and len(completed) > 0
         eprint("bridge: completed changes may be missing from the private operation log: " + problem)
 
-fun apply_proposal(left, right, rules, proposal)
-    if len(proposal.actions) > 4096
+# Reject a plan that could not fit its private journal before any
+# metadata or payload is written. This is deliberately conservative.
+fun check_journal_budget(left, right, actions)
+    if len(actions) > 4096
         fail("two-way plan exceeds the bounded operation journal; nothing was changed")
+    let bound = 256 + len(journal.escape(left)) + len(journal.escape(right))
+    for a in actions
+        bound = bound + 24 + len(journal.escape(a.path))
+        if bound > 262144
+            fail("two-way plan metadata exceeds the bounded operation journal; nothing was changed")
+
+fun apply_proposal(left, right, rules, proposal)
+    check_journal_budget(left, right, proposal.actions)
     two_way_io.prepare(right)
     let completed = []
     for a in two_way_plan.ordered(proposal.actions)
