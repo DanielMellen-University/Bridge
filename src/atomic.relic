@@ -4,3 +4,5 @@ fun write(root, path, bytes, mode, fresh, is_record = false)
     host_call("bridge_atomic_write", [root, path, bytes, mode, fresh, is_record])
 
 fun mkdir(root, path) = host_call("bridge_atomic_mkdir", [root, path])
+
+fun kind(root, path) = host_call("bridge_atomic_kind", [root, path])

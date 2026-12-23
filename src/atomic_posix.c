@@ -56,6 +56,26 @@ static int target_parent(const char *root, char *relative, const char **leaf) {
     return descend(root_fd, relative);
 }
 
+int bridge_atomic_kind(const char *root, const char *relative) {
+    const char *leaf = NULL;
+    struct stat st;
+    char *copy;
+    int parent, result = -1;
+    if (!root[0] || !bridge_atomic_relative(relative, 0)) return -1;
+    copy = strdup(relative);
+    if (!copy) return -1;
+    parent = target_parent(root, copy, &leaf);
+    if (parent >= 0) {
+        if (fstatat(parent, leaf, &st, AT_SYMLINK_NOFOLLOW) == 0) {
+            if (S_ISREG(st.st_mode)) result = 1;
+            else if (S_ISDIR(st.st_mode)) result = 2;
+        } else if (errno == ENOENT) result = 0;
+        close(parent);
+    }
+    free(copy);
+    return result;
+}
+
 int bridge_atomic_mkdir(const char *root, const char *relative) {
     const char *leaf = NULL;
     char *copy;

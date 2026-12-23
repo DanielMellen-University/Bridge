@@ -24,10 +24,13 @@ int main(int argc, char **argv) {
     const char binary[] = {0, '\r', '\n', (char)0xff, 'a'};
     char path[2048];
     CHECK(argc == 2 && strlen(argv[1]) < sizeof path - 30);
+    CHECK(bridge_atomic_kind(argv[1], "child") == 0);
     CHECK(bridge_atomic_mkdir(argv[1], "child") == 0);
+    CHECK(bridge_atomic_kind(argv[1], "child") == 2);
     CHECK(bridge_atomic_write(argv[1], "child/f.txt", "old bytes", 9, &fresh) == 0);
     snprintf(path, sizeof path, "%s/child/f.txt", argv[1]);
     CHECK(has_bytes(path, "old bytes", 9));
+    CHECK(bridge_atomic_kind(argv[1], "child/f.txt") == 1);
     CHECK(bridge_atomic_write(argv[1], "child/f.txt", "no", 2, &fresh) != 0);
     CHECK(has_bytes(path, "old bytes", 9));
     CHECK(bridge_atomic_write(argv[1], "child/f.txt", binary, sizeof binary, &update) == 0);
@@ -52,6 +55,8 @@ int main(int argc, char **argv) {
     CHECK(has_bytes(path, "new mode", 8));
     snprintf(linked_dir, sizeof linked_dir, "%s/path-link", argv[1]);
     CHECK(symlink("child", linked_dir) == 0);
+    CHECK(bridge_atomic_kind(argv[1], "path-link") == -1);
+    CHECK(bridge_atomic_kind(argv[1], "path-link/f.txt") == -1);
     CHECK(bridge_atomic_mkdir(argv[1], "path-link/unwanted") != 0);
     CHECK(bridge_atomic_write(argv[1], "path-link/f.txt", "blocked", 7, &update) != 0);
     CHECK(has_bytes(path, "new mode", 8));

@@ -45,3 +45,15 @@ int bridge_atomic_host_write(rl_ctx *cx, rl_value args, rl_value *out) {
     *out = rl_none();
     return RL_OK;
 }
+
+int bridge_atomic_host_kind(rl_ctx *cx, rl_value args, rl_value *out) {
+    const rl_list *list = arguments(args, 2);
+    const char *root, *relative;
+    static const char *const kinds[] = {"unsafe", "missing", "file", "dir"};
+    const char *name;
+    if (!list || !(root = path(list->items[0])) || !(relative = path(list->items[1])))
+        return rl_fail(cx, "atomic path inspection expects root and relative path");
+    name = kinds[bridge_atomic_kind(root, relative) + 1];
+    *out = rl_str_new(name, strlen(name));
+    return RL_OK;
+}

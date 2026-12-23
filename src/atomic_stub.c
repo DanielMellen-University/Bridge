@@ -11,3 +11,8 @@ int bridge_atomic_mkdir(const char *root, const char *relative) {
     (void)root; (void)relative;
     return -1;
 }
+
+int bridge_atomic_kind(const char *root, const char *relative) {
+    (void)root; (void)relative;
+    return -1;
+}

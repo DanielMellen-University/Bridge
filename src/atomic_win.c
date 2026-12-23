@@ -119,6 +119,20 @@ done:
     return result;
 }
 
+int bridge_atomic_kind(const char *root, const char *relative) {
+    struct bridge_win_target target;
+    DWORD attrs;
+    int result = -1;
+    if (prepare_target(root, relative, &target) != 0) return -1;
+    attrs = GetFileAttributesW(target.path);
+    if (attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_REPARSE_POINT))
+        result = attrs & FILE_ATTRIBUTE_DIRECTORY ? 2 : 1;
+    else if (attrs == INVALID_FILE_ATTRIBUTES && GetLastError() == ERROR_FILE_NOT_FOUND)
+        result = 0;
+    drop_target(&target);
+    return result;
+}
+
 int bridge_atomic_mkdir(const char *root, const char *relative) {
     struct bridge_win_target target;
     int result;

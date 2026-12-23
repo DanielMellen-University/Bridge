@@ -13,5 +13,7 @@ struct bridge_write_options {
  * directory durability failures are reported without advancing the record. */
 int bridge_atomic_write(const char *root, const char *relative, const char *bytes,
                         size_t length, const struct bridge_write_options *options);
+/* 0 = missing, 1 = normal file, 2 = real directory, -1 = unsafe/error. */
+int bridge_atomic_kind(const char *root, const char *relative);
 int bridge_atomic_mkdir(const char *root, const char *relative);
 #endif
