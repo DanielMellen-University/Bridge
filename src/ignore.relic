@@ -38,16 +38,25 @@ fun segment(pattern, name)
         p = p + 1
     return p == len(pattern)
 
+# "**" as a whole component matches zero or more path segments. A row
+# records which prefixes of the path match after each rule component.
+# This takes bounded O(rule components * path components) match attempts.
 fun rooted_pattern(pattern, parts)
-    let rules = strings.split(pattern, "/")
-    if len(rules) != len(parts)
-        return false
-    let i = 0
-    while i < len(rules)
-        if not segment(rules[i], parts[i])
-            return false
-        i = i + 1
-    return true
+    let prev = [true]
+    for part in parts
+        append(prev, false)
+    for rule in strings.split(pattern, "/")
+        let deep = rule == "**"
+        let row = [deep and prev[0]]
+        let j = 0
+        while j < len(parts)
+            if deep
+                append(row, prev[j + 1] or row[j])
+            else
+                append(row, prev[j] and segment(rule, parts[j]))
+            j = j + 1
+        prev = row
+    return prev[len(parts)]
 
 fun matches(rules, path)
     if len(rules) == 0
