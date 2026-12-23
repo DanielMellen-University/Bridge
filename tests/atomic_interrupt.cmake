@@ -62,3 +62,13 @@ file(READ "${dst}/.bridge/last-sync.txt" after)
 if(after STREQUAL before)
   message(FATAL_ERROR "resume did not save the completed state")
 endif()
+
+# A fresh copy has no visible final file until the staged payload is ready.
+file(MAKE_DIRECTORY "${TMP}/fresh/src/deep" "${TMP}/fresh/dst")
+file(WRITE "${TMP}/fresh/src/deep/new.txt" "new full bytes")
+interrupt(data-before-rename "first copy before publish" "${TMP}/fresh/src" "${TMP}/fresh/dst")
+if(EXISTS "${TMP}/fresh/dst/deep/new.txt" OR EXISTS "${TMP}/fresh/dst/.bridge/last-sync.txt")
+  message(FATAL_ERROR "interrupted fresh copy exposed a final file or record")
+endif()
+run("${EXE}" 0 "resume nested fresh copy" "${TMP}/fresh/src" "${TMP}/fresh/dst")
+bytes("${TMP}/fresh/dst/deep/new.txt" "new full bytes")
