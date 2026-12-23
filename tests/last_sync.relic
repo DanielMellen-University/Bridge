@@ -83,3 +83,12 @@ expect("deleted on the left", record.classify(both_a, record.absent_state(), fil
 expect("deleted on the right", record.classify(both_a, file_a, record.absent_state()), "deleted-right")
 expect("kind change counts as changed", record.classify(both_a, record.dir_state(), file_a), "changed-left")
 expect("changed on both sides", record.classify(both_a, file_b, record.file_state(4, "cccccccc")), "changed-both")
+
+expect("deleted on both sides", record.classify(both_a, record.absent_state(), record.absent_state()), "deleted-both")
+expect("one-sided record deleted", record.classify({path: "x", left: record.absent_state(), right: file_a}, record.absent_state(), record.absent_state()), "deleted-right")
+expect("both sides changed to the same bytes", record.classify(both_a, file_b, file_b), "unchanged")
+expect("both sides new with the same bytes", record.classify(none, file_a, file_a), "unchanged")
+expect("both sides new with different bytes", record.classify(none, file_a, file_b), "changed-both")
+expect("deleted left against changed right", record.classify(both_a, record.absent_state(), file_b), "changed-both")
+expect("changed left against deleted right", record.classify(both_a, file_b, record.absent_state()), "changed-both")
+expect("folder deleted on the left", record.classify({path: "x", left: record.dir_state(), right: record.dir_state()}, record.absent_state(), record.dir_state()), "deleted-left")

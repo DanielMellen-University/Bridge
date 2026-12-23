@@ -269,7 +269,11 @@ fun decode(text)
 #   "changed-right" only the right state differs from the record
 #   "deleted-left"  was on the left, is gone, right side unmoved
 #   "deleted-right" was on the right, is gone, left side unmoved
-#   "changed-both"  both sides differ from the record
+#   "changed-both"  both sides differ from the record, including a
+#                   deletion on one side against a change on the other
+#   "deleted-both"  gone from both sides since the record
+# Both sides moving to the same state is "unchanged": the sides agree
+# now, so there is nothing to copy and nothing to warn about.
 fun classify(recorded, left, right)
     let was_left = absent_state()
     let was_right = absent_state()
@@ -292,4 +296,8 @@ fun classify(recorded, left, right)
         if was_right.kind == "absent"
             return "new-right"
         return "changed-right"
+    if left.kind == "absent" and right.kind == "absent"
+        return "deleted-both"
+    if equal_state(left, right)
+        return "unchanged"
     return "changed-both"
