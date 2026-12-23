@@ -608,7 +608,12 @@ expect_text(record_empty_loads ls_d/new.txt "new\n")
 
 # The sync above wrote a record holding both sides' states, including
 # the dest-only file as known on the right and absent on the left.
-expect_text(record_written ls_d/.bridge/last-sync.txt "bridge-last-sync 1\n-\tf:5:840ab20e\tkeep.txt\nf:4:6daa25f9\tf:4:6daa25f9\tnew.txt\nchecksum b0decbd7\n")
+# Fixture files hold CRLF on Windows, so sizes and fingerprints differ.
+if(WIN32)
+  expect_text(record_written ls_d/.bridge/last-sync.txt "bridge-last-sync 1\n-\tf:6:0634db17\tkeep.txt\nf:5:f67533da\tf:5:f67533da\tnew.txt\nchecksum 0c71e163\n")
+else()
+  expect_text(record_written ls_d/.bridge/last-sync.txt "bridge-last-sync 1\n-\tf:5:840ab20e\tkeep.txt\nf:4:6daa25f9\tf:4:6daa25f9\tnew.txt\nchecksum b0decbd7\n")
+endif()
 expect(record_second_sync_quiet 0 "nothing to copy\n" "" sync ls_s ls_d)
 expect(record_scan_ignores_record 1 "right-only    keep.txt\n1 difference: 0 only in left, 1 only in right, 0 changed, 0 type changed\n" "" scan ls_s ls_d)
 
@@ -824,7 +829,7 @@ expect(record_missing_recreated 0 "nothing to copy\n" "" sync heal_s heal_d)
 # A tampered record fails its checksum and stops the sync; deleting
 # it recovers, at the cost of one first sync without labels.
 file(READ "${TMP}/heal_d/.bridge/last-sync.txt" heal_record)
-string(REPLACE "f:3:" "f:4:" heal_tampered "${heal_record}")
+string(REGEX REPLACE "f:[0-9]+:" "f:99:" heal_tampered "${heal_record}")
 file(WRITE "${TMP}/heal_d/.bridge/last-sync.txt" "${heal_tampered}")
 put(heal_s/a.txt "a2\n")
 expect(record_tampered 3 "" "bridge: last-sync record 'heal_d/.bridge/last-sync.txt' is damaged: record checksum does not match its contents\nbridge: nothing was changed; delete that file to treat the next sync as a first sync\n" sync heal_s heal_d)
