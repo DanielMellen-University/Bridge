@@ -1,6 +1,10 @@
 #include "atomic_write.h"
 #include <stdio.h>
 #include <string.h>
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 #define CHECK(test) do { if (!(test)) { fprintf(stderr, "atomic file: %s\n", #test); return 1; } } while (0)
 
@@ -32,5 +36,25 @@ int main(int argc, char **argv) {
     CHECK(has_bytes(path, "", 0));
     CHECK(bridge_atomic_write(argv[1], "../outside", "no", 2, &fresh) != 0);
     CHECK(bridge_atomic_write(argv[1], "child/nonexistent", "no", 2, &update) != 0);
+
+#if !defined(_WIN32)
+    struct stat st;
+    char alias[2048], linked_dir[2048];
+    const struct bridge_write_options mode = {0640, 0, NULL, NULL};
+    CHECK(bridge_atomic_write(argv[1], "child/f.txt", "new mode", 8, &mode) == 0);
+    CHECK(stat(path, &st) == 0 && (st.st_mode & 0777) == 0640);
+    snprintf(alias, sizeof alias, "%s/child/alias", argv[1]);
+    CHECK(link(path, alias) == 0);
+    CHECK(bridge_atomic_write(argv[1], "child/f.txt", "blocked", 7, &update) != 0);
+    CHECK(has_bytes(alias, "new mode", 8));
+    CHECK(unlink(alias) == 0 && symlink("f.txt", alias) == 0);
+    CHECK(bridge_atomic_write(argv[1], "child/alias", "blocked", 7, &update) != 0);
+    CHECK(has_bytes(path, "new mode", 8));
+    snprintf(linked_dir, sizeof linked_dir, "%s/path-link", argv[1]);
+    CHECK(symlink("child", linked_dir) == 0);
+    CHECK(bridge_atomic_mkdir(argv[1], "path-link/unwanted") != 0);
+    CHECK(bridge_atomic_write(argv[1], "path-link/f.txt", "blocked", 7, &update) != 0);
+    CHECK(has_bytes(path, "new mode", 8));
+#endif
     return 0;
 }
