@@ -61,7 +61,7 @@ relic_add_program(bridge_last_sync tests/last_sync.relic
 add_test(NAME bridge_last_sync
   COMMAND ${CMAKE_COMMAND} -E env RELIC_LEAK_CHECK=1 $<TARGET_FILE:bridge_last_sync>)
 
-set(BRIDGE_ATOMIC_FILES src/atomic_path.c src/conflict_vault.c src/log_name.c src/log_append.c src/log_record.c src/log_codec.c)
+set(BRIDGE_ATOMIC_FILES src/atomic_path.c src/conflict_vault.c src/trash_native.c src/log_name.c src/log_append.c src/log_record.c src/log_codec.c)
 if(BRIDGE_POSIX_MODES_AVAILABLE)
   list(APPEND BRIDGE_ATOMIC_FILES src/atomic_stage.c src/atomic_posix.c)
 elseif(WIN32)
@@ -89,7 +89,7 @@ endfunction()
 
 function(bridge_use_permission_host target)
   bridge_use_digest(${target})
-  target_sources(${target} PRIVATE src/permissions_host.c src/atomic_bindings.c src/log_bindings.c src/two_way_host.c
+  target_sources(${target} PRIVATE src/permissions_host.c src/atomic_bindings.c src/log_bindings.c src/two_way_host.c src/trash_recovery.c
     src/log_clock.c ${BRIDGE_ATOMIC_FILES})
   if(WIN32)
     target_link_libraries(${target} PRIVATE advapi32)
@@ -303,4 +303,44 @@ if(WIN32 OR (BRIDGE_POSIX_MODES_AVAILABLE AND TARGET OpenSSL::Crypto))
     -DINTERRUPT=$<TARGET_FILE:bridge_interrupt_fixture>
     -DTMP=${CMAKE_CURRENT_BINARY_DIR}/conflict-copy-interrupt
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/conflict_interrupt.cmake)
+endif()
+
+relic_add_program(bridge_trash_plan tests/trash_plan.relic
+  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/trash_receipt.relic"
+          "${CMAKE_CURRENT_SOURCE_DIR}/src/two_way_record.relic")
+add_test(NAME bridge_trash_plan
+  COMMAND ${CMAKE_COMMAND} -E env RELIC_LEAK_CHECK=1 $<TARGET_FILE:bridge_trash_plan>)
+
+add_executable(bridge_trash_native tests/trash_native.c src/trash_native.c src/log_name.c)
+target_include_directories(bridge_trash_native PRIVATE src)
+add_test(NAME bridge_trash_native COMMAND bridge_trash_native)
+
+if(BRIDGE_POSIX_MODES_AVAILABLE OR WIN32)
+  add_executable(bridge_trash_vault_native tests/trash_vault_native.c src/trash_recovery.c ${BRIDGE_ATOMIC_FILES})
+  bridge_use_digest(bridge_trash_vault_native)
+  target_include_directories(bridge_trash_vault_native PRIVATE src)
+  if(BRIDGE_POSIX_MODES_AVAILABLE)
+    target_compile_definitions(bridge_trash_vault_native PRIVATE BRIDGE_POSIX_MODES=1)
+  else()
+    target_link_libraries(bridge_trash_vault_native PRIVATE advapi32)
+  endif()
+  add_test(NAME bridge_trash_vault_native
+    COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge_trash_vault_native>
+    -DTMP=${CMAKE_CURRENT_BINARY_DIR}/trash-vault-native
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/trash_vault_native.cmake)
+endif()
+
+if(WIN32 OR (BRIDGE_POSIX_MODES_AVAILABLE AND TARGET OpenSSL::Crypto))
+  add_test(NAME bridge_trash_cli
+    COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge>
+    -DTMP=${CMAKE_CURRENT_BINARY_DIR}/trash-cli -DSRC=${CMAKE_CURRENT_SOURCE_DIR}
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/trash_cli.cmake)
+endif()
+
+if(WIN32 OR (BRIDGE_POSIX_MODES_AVAILABLE AND TARGET OpenSSL::Crypto))
+  add_test(NAME bridge_trash_interrupt
+    COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge>
+    -DINTERRUPT=$<TARGET_FILE:bridge_interrupt_fixture>
+    -DTMP=${CMAKE_CURRENT_BINARY_DIR}/trash-interrupt
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/trash_interrupt.cmake)
 endif()

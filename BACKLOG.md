@@ -6,7 +6,7 @@
 4. Record of the last sync, to tell which side changed a file and detect deletions. Done.
 5. Two-way sync using that record (done, #9).
 6. Conflicts keep both copies, with names showing which side each came from (done, #10).
-7. Deletions move to a trash folder instead of being removed outright.
+7. Deletions move to a trash folder instead of being removed outright (done, #11).
 8. Ignore rules for files and folders (done, #4).
 9. Interrupted syncs stage each file and publish completed data and baselines atomically (done, #7).
 10. Sync ordinary file permissions where supported with an opt-in flag. Done.

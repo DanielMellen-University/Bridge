@@ -9,6 +9,8 @@
 #include "atomic_write.h"
 #include "log_local.h"
 #include "conflict_vault.h"
+#include "trash_native.h"
+#include "trash_recovery.h"
 #include "two_way_native.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -199,6 +201,42 @@ static int ordinary(HANDLE object, BY_HANDLE_FILE_INFORMATION *info) {
     return GetFileInformationByHandle(object, info) && GetFileType(object) == FILE_TYPE_DISK &&
            info->nNumberOfLinks == 1 &&
            !(info->dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT));
+}
+
+static HANDLE hold_recovery_file(const struct bridge_win_target *target) {
+    BY_HANDLE_FILE_INFORMATION info;
+    /* Holding read-only share access prevents other write/delete opens
+     * for this exact object while the original is marked for deletion. */
+    HANDLE file = CreateFileW(target->path, GENERIC_READ | FILE_READ_ATTRIBUTES | READ_CONTROL,
+                              FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (!failed(file) && !ordinary(file, &info)) {
+        CloseHandle(file);
+        return INVALID_HANDLE_VALUE;
+    }
+    return file;
+}
+
+int bridge_trash_hold_windows(const char *root, const char *receipt, const char *payload,
+                             bridge_trash_locked_action action, void *cookie) {
+    struct bridge_win_target note_target, bytes_target;
+    int result = BRIDGE_WRITE_ARCHIVE, bytes_ready = 0;
+    HANDLE data = INVALID_HANDLE_VALUE;
+    if (prepare_target(root, receipt, &note_target) != 0) return result;
+    HANDLE note = hold_recovery_file(&note_target);
+    if (failed(note)) goto done;
+    if (payload) {
+        if (prepare_target(root, payload, &bytes_target) != 0) goto done;
+        bytes_ready = 1;
+        data = hold_recovery_file(&bytes_target);
+        if (failed(data)) goto done;
+    }
+    result = action(cookie);
+done:
+    if (!failed(data)) CloseHandle(data);
+    if (bytes_ready) drop_target(&bytes_target);
+    if (!failed(note)) CloseHandle(note);
+    drop_target(&note_target);
+    return result;
 }
 
 static int same_object(const BY_HANDLE_FILE_INFORMATION *a, const BY_HANDLE_FILE_INFORMATION *b) {
@@ -514,6 +552,11 @@ static int matches_bytes(HANDLE file, const BY_HANDLE_FILE_INFORMATION *info,
 }
 
 int bridge_tw_remove(const char *root, const char *relative, const char *expected, size_t length) {
+    return bridge_tw_remove_checked(root, relative, expected, length, NULL, NULL);
+}
+
+int bridge_tw_remove_checked(const char *root, const char *relative, const char *expected, size_t length,
+                             bridge_remove_guard guard, void *cookie) {
     struct bridge_win_target target;
     HANDLE object;
     BY_HANDLE_FILE_INFORMATION info;
@@ -535,6 +578,10 @@ int bridge_tw_remove(const char *root, const char *relative, const char *expecte
         goto done;
     }
     if (!ordinary_stored_metadata(object, info.dwFileAttributes & ~FILE_ATTRIBUTE_DIRECTORY)) goto done;
+    if (guard && !guard(cookie)) {
+        result = BRIDGE_WRITE_ARCHIVE;
+        goto done;
+    }
     FILE_DISPOSITION_INFO disposition;
     disposition.DeleteFile = TRUE;
     if (SetFileInformationByHandle(object, FileDispositionInfo, &disposition, sizeof disposition))
@@ -575,7 +622,10 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
     size_t at = 0;
     if (opts->owner_private && !opts->fresh && !opts->expected) return BRIDGE_WRITE_METADATA;
     const int conflict = opts->owner_private == BRIDGE_CONFLICT_PRIVATE_WRITE;
+    const int trash = opts->owner_private == BRIDGE_TRASH_PRIVATE_WRITE;
     if (conflict && (!opts->fresh || opts->expected || !bridge_conflict_path_ok(relative)))
+        return BRIDGE_WRITE_ERROR;
+    if (trash && (!opts->fresh || opts->expected || bridge_trash_path_kind(relative) == BRIDGE_TRASH_INVALID))
         return BRIDGE_WRITE_ERROR;
     if (opts->mode != -1 || prepare_target(root, relative, &target) != 0) return -1;
     if (!opts->fresh) {
@@ -596,7 +646,7 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
         if (attrs != INVALID_FILE_ATTRIBUTES || reason != ERROR_FILE_NOT_FOUND) goto done;
     }
     if (!private_policy(&policy, 0, opts->owner_private)) goto done;
-    if (conflict) {
+    if (conflict || trash) {
         /* prepare_target keeps this ordinary parent opened without
          * delete sharing. Check its protected ACL before staging. */
         HANDLE vault = CreateFileW(target.parent, FILE_READ_ATTRIBUTES | READ_CONTROL,
@@ -723,14 +773,14 @@ done:
     return dir;
 }
 
-int bridge_conflict_private(const char *root, int create) {
+static int private_log_child(const char *root, const char *relative, int create) {
     struct bridge_win_target log_path, target;
     struct owner_only policy = {0};
     int state = -1, result = -1;
     HANDLE log = journal_directory(root, create, &log_path, &state);
     HANDLE vault = INVALID_HANDLE_VALUE;
     if (state != 1) return state;
-    if (prepare_target(root, BRIDGE_CONFLICT_DIR, &target) != 0) goto done_log;
+    if (prepare_target(root, relative, &target) != 0) goto done_log;
     const DWORD access = FILE_READ_ATTRIBUTES | READ_CONTROL;
     const DWORD share = FILE_SHARE_READ | FILE_SHARE_WRITE;
     const DWORD flags = FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT;
@@ -761,6 +811,14 @@ done_log:
     CloseHandle(log);
     drop_target(&log_path);
     return result;
+}
+
+int bridge_conflict_private(const char *root, int create) {
+    return private_log_child(root, BRIDGE_CONFLICT_DIR, create);
+}
+
+int bridge_trash_private(const char *root, int create) {
+    return private_log_child(root, BRIDGE_TRASH_DIR, create);
 }
 
 int bridge_log_private(const char *root, int create) {

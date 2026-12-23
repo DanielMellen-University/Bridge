@@ -9,6 +9,7 @@
 #include "atomic_stage.h"
 #include "log_local.h"
 #include "conflict_vault.h"
+#include "trash_native.h"
 #include "two_way_native.h"
 #include <inttypes.h>
 #include <dirent.h>
@@ -387,6 +388,11 @@ static int no_delete_metadata(int fd) {
 }
 
 int bridge_tw_remove(const char *root, const char *relative, const char *expected, size_t length) {
+    return bridge_tw_remove_checked(root, relative, expected, length, NULL, NULL);
+}
+
+int bridge_tw_remove_checked(const char *root, const char *relative, const char *expected, size_t length,
+                             bridge_remove_guard guard, void *cookie) {
     const char *leaf = NULL;
     char *copy;
     int parent, original = -1, result = BRIDGE_WRITE_ERROR;
@@ -405,22 +411,29 @@ int bridge_tw_remove(const char *root, const char *relative, const char *expecte
         result = BRIDGE_WRITE_CHANGED;
         goto done;
     }
+    if (guard && !guard(cookie)) {
+        result = BRIDGE_WRITE_ARCHIVE;
+        goto done;
+    }
     if (bridge_stage_open(parent, nonce(), &stage) != 0) goto done;
     if (renameat(parent, leaf, stage.fd, "payload") != 0) {
         bridge_stage_close(parent, &stage);
         goto done;
     }
     /* The rename may have changed ctime. Compare the moved entry with
-     * the still-open original, then re-check bytes and metadata. */
-    if (fstat(original, &opened) != 0 || fstatat(stage.fd, "payload", &moved, AT_SYMLINK_NOFOLLOW) != 0 ||
-        opened.st_dev != moved.st_dev || opened.st_ino != moved.st_ino ||
-        opened.st_uid != geteuid() || !no_delete_metadata(original) ||
-        (folder ? !S_ISDIR(moved.st_mode) : (!same_file(&opened, &moved) ||
-            !matches_bytes(original, &moved, expected, length))) ||
-        unlinkat(stage.fd, "payload", folder ? AT_REMOVEDIR : 0) != 0) {
+     * the still-open original and check recovery immediately before
+     * retiring it, after the potentially long source byte comparison. */
+    const int source_valid = fstat(original, &opened) == 0 &&
+        fstatat(stage.fd, "payload", &moved, AT_SYMLINK_NOFOLLOW) == 0 &&
+        opened.st_dev == moved.st_dev && opened.st_ino == moved.st_ino &&
+        opened.st_uid == geteuid() && no_delete_metadata(original) &&
+        (folder ? S_ISDIR(moved.st_mode) : (same_file(&opened, &moved) &&
+            matches_bytes(original, &moved, expected, length)));
+    const int archive_valid = source_valid && (!guard || guard(cookie));
+    if (!archive_valid || unlinkat(stage.fd, "payload", folder ? AT_REMOVEDIR : 0) != 0) {
         if (publish(stage.fd, parent, leaf, 1) == 0) {
             bridge_stage_close(parent, &stage);
-            result = BRIDGE_WRITE_CHANGED;
+            result = source_valid && !archive_valid ? BRIDGE_WRITE_ARCHIVE : BRIDGE_WRITE_CHANGED;
         } else {
             /* A concurrent new entry prevented restoration. Keep the
              * displaced object private instead of purging or overwriting. */
@@ -439,7 +452,7 @@ done:
     return result;
 }
 
-static int private_conflict_directory(int fd) {
+static int private_vault_directory(int fd) {
     struct stat st;
     return fstat(fd, &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid == geteuid() &&
            !(st.st_mode & 077) && !protected_acl(fd);
@@ -457,13 +470,16 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
     size_t at = 0;
     if (!root[0] || !bridge_atomic_relative(relative, 0) || opts->mode < -1 || opts->mode > 0777) return -1;
     const int conflict = opts->owner_private == BRIDGE_CONFLICT_PRIVATE_WRITE;
+    const int trash = opts->owner_private == BRIDGE_TRASH_PRIVATE_WRITE;
     if (conflict && (!opts->fresh || opts->expected || opts->mode != 0600 ||
                      !bridge_conflict_path_ok(relative))) return BRIDGE_WRITE_ERROR;
+    if (trash && (!opts->fresh || opts->expected || opts->mode != 0600 ||
+                  bridge_trash_path_kind(relative) == BRIDGE_TRASH_INVALID)) return BRIDGE_WRITE_ERROR;
     copy = strdup(relative);
     if (!copy) return -1;
     parent = target_parent(root, copy, &leaf);
     if (parent < 0) goto free_copy;
-    if (conflict && !private_conflict_directory(parent)) {
+    if ((conflict || trash) && !private_vault_directory(parent)) {
         result = BRIDGE_WRITE_METADATA;
         goto close_parent;
     }
@@ -571,17 +587,17 @@ done:
     return log;
 }
 
-int bridge_conflict_private(const char *root, int create) {
+static int private_log_child(const char *root, const char *leaf, int create) {
     int missing, parent = log_directory(root, create, &missing), result = -1;
     if (parent < 0) return missing ? 0 : -1;
-    int fd = openat(parent, "conflicts", dir_flags);
+    int fd = openat(parent, leaf, dir_flags);
     if (fd < 0 && errno == ENOENT && create) {
-        if (mkdirat(parent, "conflicts", 0700) == 0 || errno == EEXIST)
-            fd = openat(parent, "conflicts", dir_flags);
+        if (mkdirat(parent, leaf, 0700) == 0 || errno == EEXIST)
+            fd = openat(parent, leaf, dir_flags);
     }
     if (fd < 0 && errno == ENOENT && !create) result = 0;
     if (fd >= 0) {
-        if (private_conflict_directory(fd)) result = 1;
+        if (private_vault_directory(fd)) result = 1;
         close(fd);
     }
     close(parent);
@@ -593,6 +609,30 @@ int bridge_log_private(const char *root, int create) {
     if (dir < 0) return missing ? 0 : -1;
     close(dir);
     return 1;
+}
+
+int bridge_conflict_private(const char *root, int create) {
+    return private_log_child(root, "conflicts", create);
+}
+
+int bridge_trash_private(const char *root, int create) {
+    int status = private_log_child(root, "trash", create);
+    if (status != 1 || !create) return status;
+    /* Flush the ancestry as well as the archive files. Before source
+     * retirement, a first-use vault must not exist only in memory. */
+    int selected = open_root(root), state = -1, log = -1, vault = -1, result = -1;
+    if (selected < 0) return result;
+    state = openat(selected, ".bridge", dir_flags);
+    if (state >= 0) log = openat(state, "log", dir_flags);
+    if (log >= 0 && private_vault_directory(log)) vault = openat(log, "trash", dir_flags);
+    if (vault >= 0 && private_vault_directory(vault) &&
+        fsync(vault) == 0 && fsync(log) == 0 && fsync(state) == 0 && fsync(selected) == 0)
+        result = 1;
+    if (vault >= 0) close(vault);
+    if (log >= 0) close(log);
+    if (state >= 0) close(state);
+    close(selected);
+    return result;
 }
 
 int bridge_log_find(const char *root, struct bridge_log_selection *view) {

@@ -2,7 +2,7 @@
 
 ## Goal
 
-Bridge keeps two folders the same. It copies changes one way now and records each sync, so it can tell which side changed or deleted a path. Later it will copy both ways, keep both copies on a conflict, move deleted files to a trash folder, log each sync and undo the last one. This note covers what `scan` and one-way `sync` do now and the choices that later steps build on.
+Bridge keeps two folders the same. It copies changes one way by default and records each sync. Explicit two-way mode can preserve conflicts and move recorded deletions into private trash. The operation journal describes confirmed changes; automatic undo is separate. This note starts with scan and one-way sync before describing their optional extensions.
 
 ## Layout
 
@@ -184,7 +184,7 @@ Classification compares each side's current state with its recorded state:
 
 Sync wiring: the record is loaded after both scans and before comparing, so a damaged record stops sync and preview with exit 3 before anything is written, with a message naming the file and the recovery (delete it, and the next sync is a first sync). Current states are then built by reading and fingerprinting every scanned file on both sides; a file that cannot be read stops the sync with exit 3, including a dest-only file, because its state could not be recorded honestly. Classification feeds the report only: plan lines carry their label, such as `copy (deleted-right)`, and a labelled path with no action, such as `deleted-left`, gets its own line in path order.
 
-Apply behavior is unchanged one-way source-wins, which is the scope boundary for this step. A source deletion is reported and the dest copy is left alone; a dest deletion is reported as a deletion, not a new file, and restored from the source; a dest edit is reported as `changed-right` or `changed-both` and overwritten. Two-way sync, conflict copies and trash are the later steps that act on the labels instead.
+Apply behavior is unchanged one-way source-wins, which is the scope boundary for this step. A source deletion is reported and the dest copy is left alone; a dest deletion is reported as a deletion, not a new file, and restored from the source; a dest edit is reported as `changed-right` or `changed-both` and overwritten. The optional two-way mode separately decides when to preserve conflicts or send recorded deletions to trash.
 
 The record is written only after a clean apply and a fresh completed-tree
 check. Conflicts, unreadable paths and failed writes leave the old baseline
@@ -244,7 +244,7 @@ authenticated audit, concurrent writer protocol, or undo mechanism.
 ## Planned shape
 
 - A scan result is a map from relative path to kind and size. Sync adds a fingerprint per file for the last-sync record and reuses the walk and comparison.
-- Two-way sync will extend the plan with more actions (move to trash, keep both). Preview prints the plan, and sync applies it.
+- Two-way sync extends the plan with explicit trash actions. Conflict preservation is separate, and preview never applies either operation.
 - Conflict copies will be named after the path with the side added, for example `notes.txt.left` and `notes.txt.right`.
 
 ## Explicit bidirectional sync
@@ -277,7 +277,7 @@ whole-tree transaction and does not promise isolation from concurrent
 writers. Log records describe only verified completed actions and
 controlled failures, not paths moved immediately before an abrupt exit.
 The private state contains paths and hashes, not file payloads. Deletions
-require an explicit flag, and trash/undo intentionally remain separate.
+require an explicit flag and an independent protected recovery entry; undo intentionally remains separate.
 
 ### Preservation-only archive
 
@@ -307,3 +307,25 @@ The operation journal uses a distinct two-way-conflicts mode and records
 the direction and original relative path of completed copies, not file
 contents or fingerprints. This log does not claim that ordinary sync
 finished or that a conflict was resolved.
+
+## Explicit deletion recovery
+
+Existing two-way deletion planning still needs `--delete`, a verified
+counterpart, and no plan conflicts. One-way mode does not acquire any
+deletion authority. The root losing a file holds its own private
+`.bridge/log/trash`, outside the scanned trees. Attempt identifiers reuse the
+native journal timestamp/uniqueness format, with a strict native filename
+validator. Every file attempt publishes an exclusive staged payload and a
+separate original-path receipt; empty directories need receipts only.
+The state directory and published archive retain native owner privacy.
+
+A removal cannot reach the native retirement path until the receipt
+describes the planned original path and exact bytes and the protected
+recovery matches. POSIX checks again at the guarded quarantine step and
+restores rather than discarding the staged original if verification fails.
+Windows checks while the original object is guarded and before marking it
+for deletion. Failed archive publication does not remove the original. If
+live processing is interrupted after a complete archive but before
+retirement, retry publishes a fresh distinct entry. Partial private attempts
+are retained. There is no automatic undo, purge, or promise that a
+multi-file sync is a transaction.

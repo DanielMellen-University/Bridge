@@ -9,6 +9,17 @@ static int found(const char *name, void *context) {
     return 0;
 }
 
+static int reject_recovery(void *context) {
+    ++*(int *)context;
+    return 0;
+}
+
+#if !defined(_WIN32)
+static int reject_after_staging(void *context) {
+    return ++*(int *)context == 1;
+}
+#endif
+
 int main(int argc, char **argv) {
     struct bridge_root_pair pair, reverse;
     if (argc != 4 && argc != 5) return 1;
@@ -49,6 +60,17 @@ int main(int argc, char **argv) {
         return 10;
     }
     free(bytes);
+    int guard_calls = 0;
+    if (bridge_tw_remove_checked(argv[1], "nested/input.txt", "updated", 7, reject_recovery, &guard_calls) != BRIDGE_WRITE_ARCHIVE ||
+        guard_calls != 1 || bridge_atomic_kind(argv[1], "nested/input.txt") != 1) return 16;
+#if !defined(_WIN32)
+    guard_calls = 0;
+    if (bridge_tw_remove_checked(argv[1], "nested/input.txt", "updated", 7, reject_after_staging, &guard_calls) != BRIDGE_WRITE_ARCHIVE ||
+        guard_calls != 2 || bridge_tw_read(argv[1], "nested/input.txt", 0, &bytes, &n) != 0) return 17;
+    int restored = n == 7 && !memcmp(bytes, "updated", n);
+    free(bytes);
+    if (!restored) return 18;
+#endif
     if (bridge_tw_remove(argv[1], "nested/input.txt", "wrong!!", 7) != BRIDGE_WRITE_CHANGED ||
         bridge_atomic_kind(argv[1], "nested/input.txt") != 1) return 11;
     if (bridge_tw_remove(argv[1], "nested", NULL, 0) == BRIDGE_WRITE_OK ||

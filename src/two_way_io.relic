@@ -9,11 +9,17 @@ fun prepare(root) = host_call("bridge_tw_prepare", [root])
 fun write(root, path, bytes, expected, baseline = false, mode = -1)
     return host_call("bridge_atomic_checked_write", [root, path, bytes, mode, expected == none, baseline, expected])
 
-fun remove(root, path, expected)
-    return host_call("bridge_tw_remove", [root, path, expected])
-
 fun conflict_vault(root, create = false)
     return host_call("bridge_tw_conflict_vault", [root, create])
 
 fun conflict_write(root, path, bytes)
     return host_call("bridge_atomic_conflict_write", [root, path, bytes])
+
+fun trash_vault(root, create = false)
+    return host_call("bridge_tw_trash_vault", [root, create])
+
+fun trash_write(root, path, bytes)
+    return host_call("bridge_atomic_trash_write", [root, path, bytes])
+
+fun trash_release(root, original, payload, bytes, receipt, description)
+    return host_call("bridge_tw_trash_release", [root, original, payload, bytes, receipt, description])

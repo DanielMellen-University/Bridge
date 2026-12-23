@@ -12,6 +12,7 @@ use two_way_state
 use two_way_verify
 use two_way_conflict
 use two_way_conflict_store
+use two_way_trash
 
 fun inspect(root, rules)
     let snapshot = two_way_scan.capture(root, rules)
@@ -112,9 +113,9 @@ fun describe(a)
     else if direction == "to-right"
         direction = "left -> right"
     else if direction == "remove-left"
-        direction = "remove from left"
+        direction = "move to trash on left"
     else if direction == "remove-right"
-        direction = "remove from right"
+        direction = "move to trash on right"
     return direction + ": " + two_way_record.show_path(a.path)
 
 fun show(plan, preservation = false)
@@ -161,7 +162,7 @@ fun completed_state(left, right, rules, proposal)
             l.states[path] = proposal.baseline.states[path]
     return l.states
 
-fun apply_action(left, right, a)
+fun apply_action(left, right, pair, a)
     let source = left
     let destination = right
     let from = a.left
@@ -174,9 +175,13 @@ fun apply_action(left, right, a)
     let bytes = two_way_verify.path(source, a.path, from)
     let before = two_way_verify.path(destination, a.path, into)
     if two_way_plan.candidate_deletion(a)
-        let result = two_way_io.remove(destination, a.path, before)
-        if result != "ok"
-            fail("deletion returned " + result)
+        let recovery = two_way_trash.archive(destination, a.path, into, before)
+        # Do not propagate a deletion if the path was recreated on the
+        # opposite side while the recovery copy was being published.
+        two_way_verify.pair(left, right, pair)
+        two_way_verify.path(source, a.path, from)
+        two_way_trash.retire(destination, a.path, before, recovery)
+        print("trashed " + two_way_record.show_path(a.path) + " -> " + recovery.receipt)
         return
     if from.kind == "dir"
         atomic.mkdir(destination, a.path)
@@ -208,7 +213,7 @@ fun apply_proposal(left, right, rules, proposal)
     for a in two_way_plan.ordered(proposal.actions)
         try
             two_way_verify.pair(left, right, proposal.pair)
-            apply_action(left, right, a)
+            apply_action(left, right, proposal.pair, a)
             append(completed, {kind: a.kind, path: a.path})
         catch e
             log_result(left, right, "incomplete", completed)
@@ -334,6 +339,8 @@ fun run(left, right, rules, preview, allow_delete, keep_conflicts = false)
             print("recorded deletions require --delete; nothing was changed")
             if not preview
                 return 1
+        if needs_delete and allow_delete
+            two_way_trash.preflight(left, right, proposal.actions)
         if preview
             print("preview: " + str(len(proposal.actions)) + " two-way changes; nothing was written")
             return 0

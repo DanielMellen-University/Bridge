@@ -21,6 +21,11 @@ int bridge_tw_read(const char *root, const char *path, int private_file,
 /* Quarantine-and-check on POSIX; dispose the opened object on Windows.
  * expected==NULL is an empty directory removal and is never recursive. */
 int bridge_tw_remove(const char *root, const char *path, const char *expected, size_t length);
+/* A recovery prerequisite can veto retirement before staging and again
+ * immediately before discarding the checked, still-restorable source. */
+typedef int (*bridge_remove_guard)(void *cookie);
+int bridge_tw_remove_checked(const char *root, const char *path, const char *expected, size_t length,
+                             bridge_remove_guard guard, void *cookie);
 
 typedef int (*bridge_tw_name)(const char *name, void *context);
 int bridge_tw_list(const char *root, const char *path, bridge_tw_name visit, void *context);

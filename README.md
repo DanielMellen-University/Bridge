@@ -115,7 +115,7 @@ new-right     scratch.txt
 synced: 1 copied, 1 updated, 0 folders created
 ```
 
-Sync is still one-way, so the labels are detection, not yet two-way copying: SOURCE still wins. A file deleted in SOURCE is reported as `deleted-left` and its DEST copy is left alone, and it stays known as a dest-only file instead of looking new on later syncs. A file deleted in DEST is reported as `deleted-right` and restored from SOURCE, never mistaken for a new source file. A DEST edit is reported as `changed-right` or `changed-both` and then overwritten. Two-way sync, conflict copies and a trash folder are later steps that will act on these labels.
+For the one-way default, the labels are detection only: SOURCE still wins. A file deleted in SOURCE is reported as `deleted-left` and its DEST copy is left alone, and it stays known as a dest-only file instead of looking new on later syncs. A file deleted in DEST is reported as `deleted-right` and restored from SOURCE, never mistaken for a new source file. A DEST edit is reported as `changed-right` or `changed-both` and then overwritten. The separate two-way mode can keep conflicting versions and uses private trash only with explicit `--delete`.
 
 The first sync into a dest has no record to compare against, so it says `first sync: no last-sync record, so deletions cannot be detected yet` and writes the record at the end. Preview shows the same labels and the same first-sync note, and never writes the record. If the record is damaged, sync and preview stop with exit 3, change nothing, and say so; delete `DEST/.bridge/last-sync.txt` to recover, at the cost of one first sync. A sync that stops on a conflict or a failed write does not update the record, so the next sync still compares against the last successful baseline. Ignore rules apply to the record too: ignored paths are not recorded, and a recorded path that later rules skip is dropped rather than reported as deleted.
 
@@ -310,11 +310,12 @@ Resolve the differences yourself and preview again. A previous one-way record
 is not enough to decide a conflict or deletion: reconcile any differing paths
 that record tracked before adopting the two-way baseline.
 
-Only `--delete` propagates recorded deletions. That removes verified unchanged
-files or empty folders from the other side, **without a trash or undo step in
-this version**. Preview first and keep a backup if needed. The command refuses
-deletions against edited or excluded paths, refuses nonempty directory
-removals, and leaves the plan unapplied if deletion permission was omitted.
+Only `--two-way --delete` propagates recorded deletions. An unchanged
+counterpart is moved out of the live tree only after Bridge verifies its
+recoverable contents and original path in private trash. An empty directory
+also gets a path receipt. Bridge refuses deletion against edited, excluded,
+or unsafe paths. Preview first and keep a backup if needed; plain one-way
+sync remains copy/update-only, and one-way `--delete` is not supported.
 Ignore patterns apply to both roots. Two-way sync is content-only:
 `--permissions` remains available for one-way sync and scan.
 
@@ -363,3 +364,27 @@ the selected folders or archive directory while Bridge is in progress.
 The usual file-size limits apply, and one invocation can add at most 1 GiB of
 new conflict copies. No archive is deleted for you; keep copies until manual
 resolution or move them to an appropriate backup.
+
+### Recoverable trash for explicit two-way deletions
+
+With `bridge sync --two-way --delete LEFT RIGHT`, a file Bridge would otherwise
+remove is saved under `.bridge/log/trash/` in the folder where it still existed.
+The command prints the relative path of its recovery receipt. Keep the two
+files with the same attempt name together:
+
+- `*.path` is a text receipt with the file kind, original relative path, byte
+  length and SHA-256 digest. A path byte outside printable ASCII, or a literal
+  backslash, appears as `\xHH` so control characters cannot forge a field.
+- `*.payload` contains the original file bytes. An empty-directory receipt
+  has `kind dir` and no payload.
+
+To recover manually, locate the receipt, check the path and digest, and copy
+the paired payload to a safe name without overwriting another file. An empty
+directory can be recreated manually. Bridge does not automatically restore,
+purge or reuse entries. Repeated deletions get different attempt names, even
+when the path and bytes repeat. An interrupted attempt can leave a protected
+partial or complete entry; a retry uses a new name. Inspect both the live
+folders and the receipt/payload pair if an attempt is interrupted. Do not edit
+or move the roots or the private trash while a sync is in progress. This is
+per-file recovery, not a whole-sync transaction or a power-loss guarantee.
+Up to 1 GiB of new recoverable contents can be planned in one invocation.
