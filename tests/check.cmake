@@ -493,7 +493,7 @@ expect_text(ignore_case_excluded_child_untouched ignore_case_d/protected/origina
 set(permission_skip "bridge: file permissions are not supported on this platform; using content only\n")
 put(permissions_left/keep.txt "same bytes")
 put(permissions_right/keep.txt "same bytes")
-if(UNIX)
+if(POSIX_MODES)
   execute_process(COMMAND chmod 640 "${TMP}/permissions_left/keep.txt" RESULT_VARIABLE mode_left)
   execute_process(COMMAND chmod 750 "${TMP}/permissions_right/keep.txt" RESULT_VARIABLE mode_right)
   if(NOT mode_left STREQUAL "0" OR NOT mode_right STREQUAL "0")
@@ -505,7 +505,7 @@ else()
 endif()
 expect(permission_scan_default 0 "no differences\n" "" scan permissions_left permissions_right)
 
-if(UNIX)
+if(POSIX_MODES)
   set(mode_line "chmod         keep.txt (mode 0750 -> 0640)\n")
   expect(permission_preview 0 "${mode_line}preview: 0 to copy, 0 to update, 0 folders to create, 1 mode-only (nothing changed)\n" "" sync --preview --permissions permissions_left permissions_right)
   expect(permission_preview_keeps_mode 1 "mode          keep.txt (mode 0640 -> 0750)\n1 difference: 0 only in left, 0 only in right, 0 changed, 0 type changed, 1 permission-only\n" "" scan --permissions permissions_left permissions_right)
@@ -522,7 +522,7 @@ endif()
 
 # A single opt-in sync mirrors modes for created and updated files but
 # never reads or changes a lexically ignored path.
-if(UNIX)
+if(POSIX_MODES)
   put(permission_combo_s/new.txt "new")
   put(permission_combo_s/update.txt "new bytes")
   put(permission_combo_d/update.txt "old bytes")
@@ -545,7 +545,7 @@ endif()
 
 # Linked and multiply-named fixtures may not route a permissions sync
 # through another name, or let a preview claim an unsafe plan would run.
-if(UNIX)
+if(POSIX_MODES)
   put(permission_unsafe_s/early.txt "ordinary")
   put(permission_unsafe_s/shared.txt "replacement")
   put(permission_unsafe_d/alias-original.txt "protected bytes")
