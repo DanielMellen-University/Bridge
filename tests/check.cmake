@@ -884,3 +884,13 @@ expect(stage_names_reserved 0 "no differences\n" "" scan stage_scan_l stage_scan
 put(stage_scan_l/sub/.bridge-stage-0123456789abcdeg "real user file")
 expect(stage_near_match_scanned 1 "left-only     sub/.bridge-stage-0123456789abcdeg\n1 difference: 1 only in left, 0 only in right, 0 changed, 0 type changed\n" ""
        scan stage_scan_l stage_scan_r)
+
+if(NOT WIN32)
+  file(MAKE_DIRECTORY "${TMP}/atomic_link_source" "${TMP}/atomic_link_dest" "${TMP}/atomic_link_outside")
+  put(atomic_link_source/file "new")
+  put(atomic_link_outside/last-sync.txt "untouched")
+  file(CREATE_LINK ../atomic_link_outside "${TMP}/atomic_link_dest/.bridge" SYMBOLIC)
+  expect(atomic_state_link_refused 3 "" "bridge: last-sync record 'atomic_link_dest/.bridge/last-sync.txt' is damaged: '.bridge' in the dest folder is not a folder\nbridge: nothing was changed; delete that file to treat the next sync as a first sync\n" sync atomic_link_source atomic_link_dest)
+  expect_missing(atomic_state_link_never_copies atomic_link_dest/file)
+  expect_text(atomic_state_link_never_touches_other_root atomic_link_outside/last-sync.txt "untouched")
+endif()

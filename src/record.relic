@@ -410,42 +410,36 @@ fun record_path(dest)
 # "damaged" with a human-readable problem. A state folder or record
 # path occupied by the wrong kind of thing is damaged, not missing,
 # because the sync could not store a record there either. In
-# permission mode the checks never follow a link.
+# every sync, the native checks refuse linked state paths.
 fun load(dest, dest_missing, with_modes)
     let missing = {status: "missing", entries: {}, problem: "", text: ""}
     if dest_missing
         return missing
-    let folder = dir_path(dest)
     let path = record_path(dest)
     let text = ""
-    if with_modes
-        try
-            let folder_kind = permissions.kind(folder)
-            if folder_kind == "missing"
-                return missing
-            if folder_kind != "dir"
-                return {status: "damaged", entries: {}, problem: "'.bridge' in the dest folder is not a real folder", text: ""}
-            let kind = permissions.kind(path)
-            if kind == "missing"
-                return missing
-            if kind != "file"
-                return {status: "damaged", entries: {}, problem: "the record is not a regular file", text: ""}
+    try
+        let folder_kind = atomic.kind(dest, RECORD_DIR)
+        if folder_kind == "missing"
+            return missing
+        if folder_kind != "dir"
+            let problem = "'.bridge' in the dest folder is not a folder"
+            if with_modes
+                problem = "'.bridge' in the dest folder is not a real folder"
+            return {status: "damaged", entries: {}, problem: problem, text: ""}
+        let kind = atomic.kind(dest, RECORD_DIR + "/" + RECORD_NAME)
+        if kind == "missing"
+            return missing
+        if kind != "file"
+            let problem = "the record is not a regular file"
+            if not with_modes and kind == "dir"
+                problem = "the record is a folder"
+            return {status: "damaged", entries: {}, problem: problem, text: ""}
+        if permissions.supported()
             text = permissions.read(path)
-        catch e
-            return {status: "damaged", entries: {}, problem: "the record cannot be read", text: ""}
-    else
-        if not files.exists(folder)
-            return missing
-        if not files.is_dir(folder)
-            return {status: "damaged", entries: {}, problem: "'.bridge' in the dest folder is not a folder", text: ""}
-        if not files.exists(path)
-            return missing
-        if files.is_dir(path)
-            return {status: "damaged", entries: {}, problem: "the record is a folder", text: ""}
-        try
+        else
             text = files.read(path)
-        catch e
-            return {status: "damaged", entries: {}, problem: "the record cannot be read", text: ""}
+    catch e
+        return {status: "damaged", entries: {}, problem: "the record cannot be read", text: ""}
     let decoded = decode(text)
     if decoded.problem != ""
         return {status: "damaged", entries: {}, problem: decoded.problem, text: text}
@@ -456,16 +450,11 @@ fun load(dest, dest_missing, with_modes)
 fun store(dest, text, with_modes, fresh)
     let folder = dir_path(dest)
     try
-        if with_modes
-            let kind = permissions.kind(folder)
-            if kind == "missing"
-                atomic.mkdir(dest, RECORD_DIR)
-            else if kind != "dir"
-                return "'.bridge' in the dest folder is not a real folder"
-        else if not files.exists(folder)
+        let kind = atomic.kind(dest, RECORD_DIR)
+        if kind == "missing"
             atomic.mkdir(dest, RECORD_DIR)
-        else if not files.is_dir(folder)
-            return "'.bridge' in the dest folder is not a folder"
+        else if kind != "dir"
+            return "'.bridge' in the dest folder is not a real folder"
         let mode = -1
         if with_modes and fresh
             mode = 420
