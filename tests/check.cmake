@@ -421,6 +421,19 @@ expect(ignore_before_end_options 0 "no differences\n" "" scan --ignore f.txt -- 
 expect(ignore_option_missing 2 "" "bridge: --ignore needs a pattern for scan\n${usage}" scan --ignore)
 expect(ignore_file_option_missing 2 "" "bridge: --ignore-file needs a file path for sync\n${usage}" sync --ignore-file -- -ds -dd)
 
+# A missing option value must never consume a preview flag and write.
+put(ignore_missing_value_s/keep.txt "source")
+put(--preview "other.txt\n")
+expect(ignore_missing_preview 2 "" "bridge: --ignore needs a pattern for sync\n${usage}" sync --ignore --preview ignore_missing_value_s ignore_missing_preview_d)
+expect_missing(ignore_missing_preview_no_write ignore_missing_preview_d)
+expect(ignore_missing_dry_run 2 "" "bridge: --ignore needs a pattern for sync\n${usage}" sync --ignore --dry-run ignore_missing_value_s ignore_missing_dry_run_d)
+expect_missing(ignore_missing_dry_run_no_write ignore_missing_dry_run_d)
+expect(ignore_file_missing_preview 2 "" "bridge: --ignore-file needs a file path for sync\n${usage}" sync --ignore-file --preview ignore_missing_value_s ignore_file_missing_preview_d)
+expect_missing(ignore_file_missing_preview_no_write ignore_file_missing_preview_d)
+expect(ignore_unknown_option_value 2 "" "bridge: --ignore needs a pattern for sync\n${usage}" sync --ignore --not-an-option ignore_missing_value_s ignore_unknown_option_d)
+expect_missing(ignore_unknown_option_no_write ignore_unknown_option_d)
+expect(ignore_explicit_dashed_file 0 "no differences\n" "" scan --ignore-file ./--preview empty_a empty_b)
+
 # Exclusion happens before probing the child. Broken symlinks are
 # skipped without a stat/read failure just like an ignored file.
 if(NOT WIN32)

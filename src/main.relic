@@ -48,7 +48,9 @@ fun ignore_options(rest, command)
             next
         if option != "--ignore" and option != "--ignore-file"
             break
-        if i + 1 >= len(rest) or rest[i + 1] == "--"
+        # An option in this position is not an operand. In particular,
+        # never swallow --preview/--dry-run and turn a preview into a write.
+        if i + 1 >= len(rest) or (rest[i + 1] != "-" and strings.starts_with(rest[i + 1], "-"))
             if option == "--ignore"
                 usage_error("--ignore needs a pattern for {command}")
             usage_error("--ignore-file needs a file path for {command}")

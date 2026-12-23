@@ -116,8 +116,10 @@ any changes. No ignore file is loaded implicitly.
   skips both. Rules are case-sensitive; use either slash in a pattern.
   Rules only exclude; there is no negation. Paths are matched by their
   listed name, not by the target of a symbolic link.
-- Options accumulate. If a folder name starts with a dash, put `--` after
-  the ignore options and before the two folders.
+- Options accumulate. Put patterns beginning with a dash in an ignore
+  file, and prefix dash-leading ignore filenames with `./`. If a folder
+  name starts with a dash, put `--` after the ignore options and before
+  the two folders.
 
 Ignored paths are not compared, copied or changed. Existing destination
 files at those paths are left alone. See [Design](DESIGN.md#ignore-rules)
