@@ -11,3 +11,9 @@ fun write(root, path, bytes, expected, baseline = false, mode = -1)
 
 fun remove(root, path, expected)
     return host_call("bridge_tw_remove", [root, path, expected])
+
+fun conflict_vault(root, create = false)
+    return host_call("bridge_tw_conflict_vault", [root, create])
+
+fun conflict_write(root, path, bytes)
+    return host_call("bridge_atomic_conflict_write", [root, path, bytes])

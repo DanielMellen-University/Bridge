@@ -332,3 +332,34 @@ Two-way sync uses the Windows system digest provider or OpenSSL's Crypto
 library on supported POSIX builds. Without a provider, one-way sync remains
 available and two-way sync fails closed. Each file snapshot is limited to
 64 MiB, and path count, depth, record size, and journal actions are bounded.
+
+### Preserve two-way conflicts without resolving them
+
+When two previously synchronized folders disagree about a file, first review
+what would be kept:
+
+```sh
+bridge sync --two-way --keep-conflicts --preview left right
+bridge sync --two-way --keep-conflicts left right
+bridge log right
+```
+
+This opt-in mode saves separate byte-exact copies with `left-` and `right-`
+labels under the right folder's private `.bridge/log/conflicts/` directory.
+The output shows the original path and archive filename. A conflicting edit
+and deletion keep only the surviving edit; the deleted path stays missing.
+Copying conflicts does not choose a winner, advance the last-success record,
+or apply unrelated copies or deletions. An unresolved conflict still exits
+with status 1, even when preservation succeeds. This option cannot be combined
+with `--delete`.
+
+A first run without an established two-way baseline and incompatible objects
+such as a file versus a folder are reported, not copied or resolved. Without
+the flag, conflicts stop normal sync as before. An existing immutable copy is
+reused only after its bytes and private file identity are checked; a different
+or unsafe existing object blocks preservation. A retry after interruption can
+reuse a verified complete copy and write its missing counterpart. Do not edit
+the selected folders or archive directory while Bridge is in progress.
+The usual file-size limits apply, and one invocation can add at most 1 GiB of
+new conflict copies. No archive is deleted for you; keep copies until manual
+resolution or move them to an appropriate backup.

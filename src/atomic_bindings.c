@@ -1,5 +1,7 @@
 #include "relic.h"
 #include "atomic_write.h"
+#include "conflict_vault.h"
+#include "two_way_native.h"
 #include <string.h>
 #if defined(BRIDGE_TEST_ATOMIC_ABORT)
 #include <stdlib.h>
@@ -32,17 +34,23 @@ int bridge_atomic_host_mkdir(rl_ctx *cx, rl_value args, rl_value *out) {
 
 #if defined(BRIDGE_TEST_ATOMIC_ABORT)
 /* Only the standalone CTest fixture can stop itself at this hook. */
+static const char *publication_scope(void *cookie) {
+    const int mode = *(const int *)cookie;
+    return mode == 2 ? "conflict" : mode ? "record" : "data";
+}
+
 static int confirm_publish_directory(void *cookie) {
     const char *selected = getenv("BRIDGE_TEST_DURABILITY_UNCERTAIN");
-    const char *scope = *(const int *)cookie ? "record" : "data";
+    const char *scope = publication_scope(cookie);
     return !selected || strcmp(selected, scope) != 0;
 }
 
 static void stop_at_phase(const char *phase, void *cookie) {
     const char *selected = getenv("BRIDGE_TEST_INTERRUPT");
-    const char *scope = *(const int *)cookie ? "record-" : "data-";
+    const char *scope = publication_scope(cookie);
     const size_t len = strlen(scope);
-    if (selected && strncmp(selected, scope, len) == 0 && strcmp(selected + len, phase) == 0)
+    if (selected && strncmp(selected, scope, len) == 0 && selected[len] == '-' &&
+        strcmp(selected + len + 1, phase) == 0)
         _Exit(97);
 }
 #endif
@@ -95,6 +103,38 @@ int bridge_atomic_host_write(rl_ctx *cx, rl_value args, rl_value *out) {
 
 int bridge_atomic_host_checked_write(rl_ctx *cx, rl_value args, rl_value *out) {
     return host_write(cx, args, out, 1);
+}
+
+int bridge_atomic_host_conflict_write(rl_ctx *cx, rl_value args, rl_value *out) {
+    const rl_list *list = arguments(args, 3);
+    const char *root, *relative, *label;
+    struct bridge_write_options opts = {
+#if defined(BRIDGE_POSIX_MODES)
+        0600,
+#else
+        -1,
+#endif
+        1, NULL, NULL, NULL, BRIDGE_CONFLICT_PRIVATE_WRITE, NULL, 0
+    };
+    if (!list || !(root = path(list->items[0])) || !(relative = path(list->items[1])) ||
+        list->items[2].k != RL_STR || !bridge_conflict_path_ok(relative))
+        return rl_fail(cx, "conflict publication expects root, generated archive path and bytes");
+    const rl_str *bytes = (const rl_str *)list->items[2].u.o;
+    if (bytes->len > BRIDGE_TW_FILE_LIMIT)
+        return rl_fail(cx, "conflict archive exceeds the bounded file size");
+#if defined(BRIDGE_TEST_ATOMIC_ABORT)
+    int scope = 2;
+    opts.checkpoint = stop_at_phase;
+    opts.cookie = &scope;
+    opts.confirm_directory = confirm_publish_directory;
+#endif
+    const int result = bridge_atomic_write(root, relative, bytes->data, bytes->len, &opts);
+    if (result == BRIDGE_WRITE_OK) label = "ok";
+    else if (result == BRIDGE_WRITE_DURABILITY_UNKNOWN) label = "published-uncertain";
+    else if (result == BRIDGE_WRITE_METADATA) label = "unsupported-metadata";
+    else return rl_fail(cx, "cannot exclusively publish a protected conflict copy");
+    *out = rl_str_new(label, strlen(label));
+    return RL_OK;
 }
 
 int bridge_atomic_host_kind(rl_ctx *cx, rl_value args, rl_value *out) {

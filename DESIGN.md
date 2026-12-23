@@ -278,3 +278,32 @@ writers. Log records describe only verified completed actions and
 controlled failures, not paths moved immediately before an abrupt exit.
 The private state contains paths and hashes, not file payloads. Deletions
 require an explicit flag, and trash/undo intentionally remain separate.
+
+### Preservation-only archive
+
+Conflict preservation is an explicit alternative to normal two-way
+application. It uses the existing three-way classifier and the verified
+ordered-pair baseline but has no authority to apply its regular copy,
+replacement or delete actions. Only regular file versions after an
+established baseline are candidates. An edit against a recorded deletion
+contributes one candidate and an explanatory output line; no placeholder or
+fake original is created. Unsupported type disagreement remains unresolved.
+
+An archive basename has an explicit side plus full digest keys for the
+ordered pair/relative path and the exact file content. The original path
+never becomes a component in the archive namespace. Native code independently
+validates the generated basename, opens the private vault through a no-follow
+walk, and publishes a staged owner-private file exclusively. Platform-native
+protection is checked at the staging destination, not inferred from the
+spelling or hidden location. Existing archives are never overwritten; exact
+already-complete archives can be reused, but mismatched bytes or an unsafe
+object abort preflight. The original states, pair and unchanged baseline
+are checked around publication, and all copies are checked again before
+reporting success. Archive publication is per-file, not a cross-file
+transaction; an interruption may leave one complete copy or a private stage,
+and originals are preserved.
+
+The operation journal uses a distinct two-way-conflicts mode and records
+the direction and original relative path of completed copies, not file
+contents or fingerprints. This log does not claim that ordinary sync
+finished or that a conflict was resolved.

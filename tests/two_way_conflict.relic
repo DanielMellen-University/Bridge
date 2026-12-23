@@ -1,0 +1,69 @@
+use std/os
+use ../src/two_way_conflict
+use ../src/two_way_plan
+
+fun expect(label, actual, expected)
+    if actual != expected
+        eprint(label + ": expected " + str(expected) + ", got " + str(actual))
+        os.exit(1)
+
+let before = two_way_plan.regular(3, "old")
+let a = two_way_plan.regular(3, "aaa")
+let b = two_way_plan.regular(3, "bbb")
+let absent = two_way_plan.absent()
+let dir = two_way_plan.directory()
+
+expect("no established history", two_way_conflict.classify(false, absent, a, b), "no-baseline")
+expect("two different edits", two_way_conflict.classify(true, before, a, b), "both-versions")
+expect("two incompatible new files since the shared baseline", two_way_conflict.classify(true, absent, a, b), "both-versions")
+expect("left edit and right delete", two_way_conflict.classify(true, before, a, absent), "left-version")
+expect("left delete and right edit", two_way_conflict.classify(true, before, absent, b), "right-version")
+expect("same edit on both roots", two_way_conflict.classify(true, before, a, a), "not-conflict")
+expect("single edit", two_way_conflict.classify(true, before, before, b), "not-conflict")
+expect("only deletion", two_way_conflict.classify(true, before, before, absent), "not-conflict")
+expect("incompatible object kinds", two_way_conflict.classify(true, before, a, dir), "unsupported")
+
+let path_hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+let content_a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+let content_b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+let left_copy = two_way_conflict.archive_name("left", path_hash, content_a)
+let right_copy = two_way_conflict.archive_name("right", path_hash, content_a)
+expect("left side visible in archive basename", left_copy, "left-" + path_hash + "-" + content_a + ".copy")
+expect("right side visible in archive basename", right_copy, "right-" + path_hash + "-" + content_a + ".copy")
+expect("same side changed bytes gets a different name", left_copy == two_way_conflict.archive_name("left", path_hash, content_b), false)
+expect("original path stays outside the basename", two_way_conflict.identity_input({left: "f:1", right: "f:2"}, "deep/file"), "f:1\nf:2\ndeep/file")
+let rejected = false
+try
+    two_way_conflict.archive_name("../left", path_hash, content_a)
+catch e
+    rejected = true
+expect("invented side cannot escape archive", rejected, true)
+
+fun fixture_digest(value) = path_hash
+let left_file = two_way_plan.regular(3, content_a)
+let right_file = two_way_plan.regular(3, content_b)
+let proposal = {pair: {left: "f:1", right: "f:2"},
+                baseline: {status: "ok", states: {"gone": before, "two": before}},
+                actions: [{kind: "conflict", path: "gone", left: absent, right: right_file},
+                          {kind: "to-left", path: "normal", left: absent, right: right_file},
+                          {kind: "conflict", path: "two", left: left_file, right: right_file},
+                          {kind: "conflict", path: "z", left: dir, right: right_file}]}
+let kept = two_way_conflict.plan(proposal, fixture_digest)
+expect("reports supported and unsupported conflicts", len(kept.entries), 3)
+expect("ignored nonconflict action", kept.entries[1].action.path, "two")
+expect("only surviving edit is saved", len(kept.entries[0].copies), 1)
+expect("surviving side labelled", kept.entries[0].copies[0].side, "right")
+expect("left and right filenames are distinct", kept.entries[1].copies[0].name != kept.entries[1].copies[1].name, true)
+expect("unsupported type conflict gets no archive", len(kept.entries[2].copies), 0)
+expect("flat apply plan omits normal sync writes", len(kept.copies), 3)
+
+let needed = [{expected: "missing", item: {state: two_way_plan.regular(20, content_a)}},
+              {expected: "existing", item: {state: two_way_plan.regular(500, content_b)}},
+              {expected: "missing", item: {state: two_way_plan.regular(10, content_b)}}]
+expect("only new archive bytes are counted", two_way_conflict.new_bytes(needed, 30), 30)
+let excessive = false
+try
+    two_way_conflict.new_bytes(needed, 29)
+catch e
+    excessive = true
+expect("over-limit archive fails before apply", excessive, true)

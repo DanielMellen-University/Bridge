@@ -17,7 +17,7 @@ use std/files
 
 let VERSION = "0.1.0"
 
-let USAGE = "usage: bridge scan [--permissions] [--ignore PATTERN] [--ignore-file FILE] LEFT RIGHT\n       bridge sync [--preview] [--two-way [--delete]] [--permissions] [--ignore PATTERN] [--ignore-file FILE] SOURCE DEST\n       bridge log [--limit COUNT] DEST\n       bridge --help\n       bridge --version"
+let USAGE = "usage: bridge scan [--permissions] [--ignore PATTERN] [--ignore-file FILE] LEFT RIGHT\n       bridge sync [--preview] [--two-way [--delete | --keep-conflicts]] [--permissions] [--ignore PATTERN] [--ignore-file FILE] SOURCE DEST\n       bridge log [--limit COUNT] DEST\n       bridge --help\n       bridge --version"
 
 fun usage()
     print("bridge {VERSION}: keep two folders the same")
@@ -28,6 +28,7 @@ fun usage()
     print("  scan LEFT RIGHT   list the paths that differ between LEFT and RIGHT")
     print("  sync SOURCE DEST  copy new and changed files from SOURCE to DEST")
     print("  sync --two-way LEFT RIGHT  sync both ways; add --delete to propagate recorded deletions")
+    print("  sync --two-way --keep-conflicts LEFT RIGHT  preserve conflicts without applying sync changes")
     print("  sync --preview SOURCE DEST")
     print("                    show what sync would do, changing nothing")
     print("  sync records each sync in DEST/.bridge/last-sync.txt, so the")
@@ -55,7 +56,7 @@ fun command_options(rest, command)
     let passthrough = []
     while i < len(rest)
         let option = rest[i]
-        if command == "sync" and (option == "--preview" or option == "--dry-run" or option == "--two-way" or option == "--delete")
+        if command == "sync" and (option == "--preview" or option == "--dry-run" or option == "--two-way" or option == "--delete" or option == "--keep-conflicts")
             append(passthrough, option)
             i = i + 1
             next
@@ -109,6 +110,7 @@ fun sync_args(rest)
     let preview = false
     let two_way_requested = false
     let delete_requested = false
+    let keep_conflicts = false
     let folders = []
     let no_options = false
     for word in rest
@@ -120,6 +122,8 @@ fun sync_args(rest)
             two_way_requested = true
         else if not no_options and word == "--delete"
             delete_requested = true
+        else if not no_options and word == "--keep-conflicts"
+            keep_conflicts = true
         else if not no_options and strings.starts_with(word, "-") and word != "-"
             usage_error("unknown option '{word}' for sync (use -- before a folder name starting with '-')")
         else
@@ -128,7 +132,11 @@ fun sync_args(rest)
         usage_error("sync needs two folders, SOURCE and DEST")
     if delete_requested and not two_way_requested
         usage_error("--delete requires --two-way")
-    return {preview: preview, two_way: two_way_requested, delete: delete_requested, source: scan.clean_root(folders[0]), dest: scan.clean_root(folders[1])}
+    if keep_conflicts and not two_way_requested
+        usage_error("--keep-conflicts requires --two-way")
+    if keep_conflicts and delete_requested
+        usage_error("--keep-conflicts cannot be combined with --delete")
+    return {preview: preview, two_way: two_way_requested, delete: delete_requested, keep_conflicts: keep_conflicts, source: scan.clean_root(folders[0]), dest: scan.clean_root(folders[1])}
 
 
 # A missing record is a first sync: say so plainly, because without a
@@ -148,7 +156,7 @@ fun run_sync(rest)
     if args.two_way
         if options.wants_modes
             usage_error("--permissions is not supported with --two-way")
-        let result = two_way.run(args.source, args.dest, options.rules, args.preview, args.delete)
+        let result = two_way.run(args.source, args.dest, options.rules, args.preview, args.delete, args.keep_conflicts)
         if result != 0
             os.exit(result)
         return

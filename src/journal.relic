@@ -6,7 +6,7 @@ fun status(dest) = host_call("bridge_log_status", [dest])
 fun escape(value) = host_call("bridge_log_escape", [value])
 fun view(dest, limit) = host_call("bridge_log_view", [dest, limit])
 
-fun append_entry(source, dest, with_modes, outcome, completed, two_way = false)
+fun append_entry(source, dest, with_modes, outcome, completed, two_way = false, preservation = false)
     if len(completed) > 4096
         return "too many completed changes for a bounded log entry"
     try
@@ -16,6 +16,8 @@ fun append_entry(source, dest, with_modes, outcome, completed, two_way = false)
             mode = "permissions"
         if two_way
             mode = "two-way"
+        if preservation
+            mode = "two-way-conflicts"
         let lines = ["bridge-sync-log 1", "time " + stamp.time,
                      "source " + escape(source), "destination " + escape(dest),
                      "mode " + mode, "outcome " + outcome]

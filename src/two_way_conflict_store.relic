@@ -1,0 +1,87 @@
+# A collision is only reusable when the existing archive is a safe
+# owner-private file whose bytes have the same complete fingerprint.
+use atomic
+use two_way_io
+use two_way_conflict
+use two_way_plan
+use two_way_state
+use two_way_verify
+
+fun archive_path(item) = two_way_conflict.DIRECTORY + "/" + item.name
+
+fun payload_matches(bytes, expected)
+    return two_way_plan.same(expected, two_way_plan.regular(two_way_io.size(bytes), two_way_io.digest(bytes)))
+
+fun compare_archive(root, item, status)
+    if status == "missing"
+        return "missing"
+    if status != "private"
+        fail("conflict archive directory is unsafe or not private")
+    let path = archive_path(item)
+    let kind = atomic.kind(root, path)
+    if kind == "missing"
+        return "missing"
+    if kind != "file"
+        fail("a conflict archive name is occupied or unsafe: " + item.name)
+    let bytes = two_way_io.read(root, path, true)
+    if not payload_matches(bytes, item.state)
+        fail("existing conflict copy differs; never overwriting " + item.name)
+    return "existing"
+
+fun validate_baseline(left, right, proposal)
+    two_way_verify.pair(left, right, proposal.pair)
+    let current = two_way_state.load(right, proposal.pair)
+    if current.status != "ok" or current.text != proposal.baseline.text
+        fail("the last-success baseline changed during conflict preservation")
+
+fun current_input(left, right, item)
+    let root = right
+    if item.side == "left"
+        root = left
+    return two_way_verify.path(root, item.original, item.state)
+
+fun verify_originals(left, right, retention)
+    for entry in retention.entries
+        if len(entry.copies) == 0
+            next
+        two_way_verify.path(left, entry.action.path, entry.action.left)
+        two_way_verify.path(right, entry.action.path, entry.action.right)
+
+fun preflight(right, retention)
+    let status = two_way_io.conflict_vault(right)
+    if status == "unsafe"
+        fail("conflict archive directory is unsafe or not private")
+    let ordered = []
+    let seen = {}
+    for item in retention.copies
+        if item.name in seen
+            fail("two planned conflict archives share a name")
+        seen[item.name] = true
+        append(ordered, {item: item, expected: compare_archive(right, item, status)})
+    return ordered
+
+fun apply_one(left, right, entry)
+    let item = entry.item
+    let path = archive_path(item)
+    let bytes = current_input(left, right, item)
+    let status = compare_archive(right, item, two_way_io.conflict_vault(right))
+    if status != entry.expected
+        fail("conflict archive changed after preflight: " + item.name)
+    if status == "existing"
+        if two_way_io.read(right, path, true) != bytes
+            fail("existing conflict copy changed; never overwriting " + item.name)
+        return false
+    let result = two_way_io.conflict_write(right, path, bytes)
+    if result != "ok"
+        fail("conflict copy publication returned " + result + " for " + item.name)
+    if two_way_io.conflict_vault(right) != "private" or two_way_io.read(right, path, true) != bytes
+        fail("could not verify protected conflict copy " + item.name)
+    return true
+
+fun verify_archive_set(left, right, retention)
+    let status = two_way_io.conflict_vault(right)
+    for item in retention.copies
+        let bytes = current_input(left, right, item)
+        let path = archive_path(item)
+        if compare_archive(right, item, status) != "existing" or two_way_io.read(right, path, true) != bytes
+            fail("a previously verified protected conflict copy changed: " + item.name)

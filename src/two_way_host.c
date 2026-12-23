@@ -1,5 +1,6 @@
 #include "relic.h"
 #include "atomic_write.h"
+#include "conflict_vault.h"
 #include "two_way_native.h"
 #include "two_way_digest.h"
 #include "log_local.h"
@@ -120,5 +121,16 @@ int bridge_tw_host_size(rl_ctx *cx, rl_value args, rl_value *out) {
     if (!list || list->items[0].k != RL_STR) return rl_fail(cx, "byte size expects bytes");
     const rl_str *bytes = (const rl_str *)list->items[0].u.o;
     *out = rl_int((long long)bytes->len);
+    return RL_OK;
+}
+
+int bridge_tw_host_conflict_vault(rl_ctx *cx, rl_value args, rl_value *out) {
+    const rl_list *list = arguments(args, 2);
+    const char *root;
+    if (!list || !(root = path(list->items[0], 0)) || list->items[1].k != RL_BOOL)
+        return rl_fail(cx, "conflict vault expects root and a create flag");
+    const int result = bridge_conflict_private(root, list->items[1].u.b);
+    const char *status = result == 1 ? "private" : result == 0 ? "missing" : "unsafe";
+    *out = rl_str_new(status, strlen(status));
     return RL_OK;
 }

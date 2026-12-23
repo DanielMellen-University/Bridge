@@ -61,7 +61,7 @@ relic_add_program(bridge_last_sync tests/last_sync.relic
 add_test(NAME bridge_last_sync
   COMMAND ${CMAKE_COMMAND} -E env RELIC_LEAK_CHECK=1 $<TARGET_FILE:bridge_last_sync>)
 
-set(BRIDGE_ATOMIC_FILES src/atomic_path.c src/log_name.c src/log_append.c src/log_record.c src/log_codec.c)
+set(BRIDGE_ATOMIC_FILES src/atomic_path.c src/conflict_vault.c src/log_name.c src/log_append.c src/log_record.c src/log_codec.c)
 if(BRIDGE_POSIX_MODES_AVAILABLE)
   list(APPEND BRIDGE_ATOMIC_FILES src/atomic_stage.c src/atomic_posix.c)
 elseif(WIN32)
@@ -263,4 +263,44 @@ if(WIN32 OR (BRIDGE_POSIX_MODES_AVAILABLE AND TARGET OpenSSL::Crypto))
     -DINTERRUPT=$<TARGET_FILE:bridge_interrupt_fixture>
     -DTMP=${CMAKE_CURRENT_BINARY_DIR}/two-way-interrupt
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/two_way_interrupt.cmake)
+endif()
+
+relic_add_program(bridge_two_way_conflict tests/two_way_conflict.relic
+  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/two_way_conflict.relic"
+          "${CMAKE_CURRENT_SOURCE_DIR}/src/two_way_plan.relic"
+          "${CMAKE_CURRENT_SOURCE_DIR}/src/two_way_record.relic")
+add_test(NAME bridge_two_way_conflict
+  COMMAND ${CMAKE_COMMAND} -E env RELIC_LEAK_CHECK=1 $<TARGET_FILE:bridge_two_way_conflict>)
+
+add_executable(bridge_conflict_vault tests/conflict_vault.c src/conflict_vault.c)
+target_include_directories(bridge_conflict_vault PRIVATE src)
+add_test(NAME bridge_conflict_vault COMMAND bridge_conflict_vault)
+
+if(BRIDGE_POSIX_MODES_AVAILABLE OR WIN32)
+  add_executable(bridge_conflict_vault_native tests/conflict_vault_native.c ${BRIDGE_ATOMIC_FILES})
+  target_include_directories(bridge_conflict_vault_native PRIVATE src)
+  if(BRIDGE_POSIX_MODES_AVAILABLE)
+    target_compile_definitions(bridge_conflict_vault_native PRIVATE BRIDGE_POSIX_MODES=1)
+  else()
+    target_link_libraries(bridge_conflict_vault_native PRIVATE advapi32)
+  endif()
+  add_test(NAME bridge_conflict_vault_native
+    COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge_conflict_vault_native>
+    -DTMP=${CMAKE_CURRENT_BINARY_DIR}/conflict-vault-native
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/conflict_vault_native.cmake)
+endif()
+
+if(WIN32 OR (BRIDGE_POSIX_MODES_AVAILABLE AND TARGET OpenSSL::Crypto))
+  add_test(NAME bridge_conflict_cli
+    COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge>
+    -DTMP=${CMAKE_CURRENT_BINARY_DIR}/conflict-cli -DSRC=${CMAKE_CURRENT_SOURCE_DIR}
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/conflict_cli.cmake)
+endif()
+
+if(WIN32 OR (BRIDGE_POSIX_MODES_AVAILABLE AND TARGET OpenSSL::Crypto))
+  add_test(NAME bridge_conflict_interrupt
+    COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge>
+    -DINTERRUPT=$<TARGET_FILE:bridge_interrupt_fixture>
+    -DTMP=${CMAKE_CURRENT_BINARY_DIR}/conflict-copy-interrupt
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/conflict_interrupt.cmake)
 endif()

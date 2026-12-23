@@ -9,6 +9,9 @@ use two_way_plan
 use two_way_scan
 use two_way_record
 use two_way_state
+use two_way_verify
+use two_way_conflict
+use two_way_conflict_store
 
 fun inspect(root, rules)
     let snapshot = two_way_scan.capture(root, rules)
@@ -114,46 +117,14 @@ fun describe(a)
         direction = "remove from right"
     return direction + ": " + two_way_record.show_path(a.path)
 
-fun show(plan)
+fun show(plan, preservation = false)
     if plan.baseline.status == "missing"
         print("first two-way sync: no shared baseline; previously unknown files are not deletions")
     for a in plan.actions
-        print(describe(a))
+        if not preservation or a.kind == "conflict"
+            print(describe(a))
     for issue in plan.conflicts
         eprint("bridge: conflict at " + two_way_record.show_path(issue.path) + ": " + issue.problem)
-
-fun live_kind(root, path)
-    let prefix = ""
-    let parts = strings.split(path, "/")
-    let i = 0
-    while i < len(parts)
-        if prefix != ""
-            prefix = prefix + "/"
-        prefix = prefix + parts[i]
-        let kind = atomic.kind(root, prefix)
-        if kind == "missing" or kind == "unsafe" or i == len(parts) - 1
-            return kind
-        if kind != "dir"
-            return "unsafe"
-        i = i + 1
-    return "unsafe"
-
-fun verify_path(root, path, expected)
-    let kind = live_kind(root, path)
-    if expected.kind == "absent" and kind == "missing"
-        return none
-    if expected.kind == "dir" and kind == "dir"
-        return none
-    if expected.kind == "file" and kind == "file"
-        let bytes = two_way_io.read(root, path)
-        if two_way_plan.same(expected, two_way_plan.regular(two_way_io.size(bytes), two_way_io.digest(bytes)))
-            return bytes
-    fail("a path changed since planning")
-
-fun ensure_pair(left, right, expected)
-    let actual = two_way_io.pair(left, right)
-    if actual.left != expected.left or actual.right != expected.right
-        fail("the selected folder pair changed during sync")
 
 fun projected(proposal)
     let out = {}
@@ -172,7 +143,7 @@ fun projected(proposal)
     return out
 
 fun completed_state(left, right, rules, proposal)
-    ensure_pair(left, right, proposal.pair)
+    two_way_verify.pair(left, right, proposal.pair)
     let l = inspect(left, rules)
     let r = inspect(right, rules)
     let expected = projected(proposal)
@@ -200,8 +171,8 @@ fun apply_action(left, right, a)
         destination = left
         from = a.right
         into = a.left
-    let bytes = verify_path(source, a.path, from)
-    let before = verify_path(destination, a.path, into)
+    let bytes = two_way_verify.path(source, a.path, from)
+    let before = two_way_verify.path(destination, a.path, into)
     if two_way_plan.candidate_deletion(a)
         let result = two_way_io.remove(destination, a.path, before)
         if result != "ok"
@@ -236,7 +207,7 @@ fun apply_proposal(left, right, rules, proposal)
     let completed = []
     for a in two_way_plan.ordered(proposal.actions)
         try
-            ensure_pair(left, right, proposal.pair)
+            two_way_verify.pair(left, right, proposal.pair)
             apply_action(left, right, a)
             append(completed, {kind: a.kind, path: a.path})
         catch e
@@ -267,10 +238,91 @@ fun apply_proposal(left, right, rules, proposal)
     print(str(len(completed)) + " two-way changes completed and verified")
     return 0
 
-fun run(left, right, rules, preview, allow_delete)
+fun show_preservation(proposal, retention)
+    for entry in retention.entries
+        let name = two_way_record.show_path(entry.action.path)
+        if entry.kind == "left-version"
+            print("right side deleted " + name + "; only the left edit can be copied")
+        else if entry.kind == "right-version"
+            print("left side deleted " + name + "; only the right edit can be copied")
+        else if entry.kind == "no-baseline"
+            print("no shared history for " + name + "; not creating conflict copies")
+        else if entry.kind == "unsupported"
+            print("no conflict copies for incompatible objects at " + name)
+    for item in retention.copies
+        print("preserve " + item.side + " " + two_way_record.show_path(item.original) + " -> " + two_way_conflict_store.archive_path(item))
+
+fun conflict_log(left, right, outcome, completed)
+    if len(completed) == 0
+        return ""
+    return journal.append_entry(left, right, false, outcome, completed, true, true)
+
+fun log_failed_conflicts(left, right, outcome, completed)
+    let problem = conflict_log(left, right, outcome, completed)
+    if problem != ""
+        eprint("bridge: completed conflict copies may be missing from the private operation log: " + problem)
+
+fun archive_operation(item) = {kind: "archive-" + item.side, path: item.original}
+
+fun preserve_conflicts(left, right, proposal, preview)
+    if len(proposal.conflicts) == 0
+        print("no conflicts to preserve; no sync changes applied")
+        return 0
+    let retention = two_way_conflict.plan(proposal, two_way_io.digest)
+    show_preservation(proposal, retention)
+    if preview
+        if len(retention.copies) > 0
+            for entry in two_way_conflict_store.preflight(right, retention)
+                if entry.expected == "existing"
+                    print("already verified: " + two_way_conflict_store.archive_path(entry.item))
+        print("preview: no copies written and no sync changes applied")
+        return 1
+    if len(retention.copies) == 0
+        print("no safe file versions to preserve; no sync changes applied")
+        return 1
+    let journal_plan = []
+    for item in retention.copies
+        append(journal_plan, archive_operation(item))
+    check_journal_budget(left, right, journal_plan)
+    two_way_conflict_store.validate_baseline(left, right, proposal)
+    two_way_conflict_store.verify_originals(left, right, retention)
+    let ordered = two_way_conflict_store.preflight(right, retention)
+    two_way_conflict.new_bytes(ordered, 1073741824)
+    if two_way_io.conflict_vault(right, true) != "private"
+        fail("cannot create or open the owner-private conflict archive")
+    let completed = []
+    let reused = 0
+    for entry in ordered
+        try
+            two_way_conflict_store.validate_baseline(left, right, proposal)
+            if two_way_conflict_store.apply_one(left, right, entry)
+                append(completed, archive_operation(entry.item))
+            else
+                reused = reused + 1
+        catch e
+            log_failed_conflicts(left, right, "incomplete", completed)
+            fail("after " + str(len(completed)) + " verified conflict copies: " + e.message)
+    try
+        two_way_conflict_store.validate_baseline(left, right, proposal)
+        two_way_conflict_store.verify_originals(left, right, retention)
+        two_way_conflict_store.verify_archive_set(left, right, retention)
+        two_way_conflict_store.validate_baseline(left, right, proposal)
+    catch e
+        log_failed_conflicts(left, right, "verify-error", completed)
+        fail(e.message)
+    let problem = conflict_log(left, right, "conflict-kept", completed)
+    if problem != ""
+        fail("conflict copies were verified, but their private journal was not confirmed: " + problem)
+    print(str(len(completed)) + " conflict copies written, " + str(reused) + " already verified")
+    print("conflicts remain; no sync changes applied and last-success record unchanged")
+    return 1
+
+fun run(left, right, rules, preview, allow_delete, keep_conflicts = false)
     try
         let proposal = prepare(left, right, rules)
-        show(proposal)
+        show(proposal, keep_conflicts)
+        if keep_conflicts
+            return preserve_conflicts(left, right, proposal, preview)
         if len(proposal.conflicts) > 0
             eprint("bridge: two-way sync stopped; nothing was changed")
             return 1
