@@ -72,6 +72,24 @@ When DEST already has everything, it prints `nothing to copy`. Running sync agai
 
 If a path is a file on one side and a folder on the other, sync reports each such conflict, copies nothing and exits 1. If a path cannot be read, sync stops before writing anything and exits 3. If a file cannot be written to DEST, the other changes still run, the files that failed are listed and sync exits 3.
 
+## Preview a sync
+
+```sh
+bridge sync --preview SOURCE DEST
+```
+
+Preview prints the same `mkdir`, `copy` and `update` lines a sync would print, then a summary of what would happen. Nothing is created, copied or changed, including when DEST does not exist yet; preview says the dest folder would be created and leaves it missing. `--dry-run` means the same as `--preview`.
+
+```
+$ bridge sync --preview photos photos-backup
+mkdir         2026/new/
+copy          2026/new/a.jpg
+update        2026/trip.jpg
+preview: 1 to copy, 1 to update, 1 folder to create (nothing changed)
+```
+
+A path that is a file on one side and a folder on the other is shown as a `conflict` line, the summary says the preview stopped, and preview exits 1. A path that cannot be read exits 3, as with sync.
+
 ## Exit codes
 
 | Code | Meaning |
