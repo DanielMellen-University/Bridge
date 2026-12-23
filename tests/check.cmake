@@ -315,4 +315,10 @@ expect_missing(preview_changes pv_d/sub)
 expect_text(preview_changes pv_d/ch.txt "dest\n")
 expect_text(preview_changes pv_d/keep.txt "keep\n")
 
+
+# Preview with nothing to do, and the --dry-run spelling.
+expect(preview_nothing 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview same_a same_b)
+expect(preview_dry_run 0 "preview: nothing to copy (nothing changed)\n" "" sync --dry-run same_a same_b)
+expect(preview_empty 0 "preview: nothing to copy (nothing changed)\n" "" sync --preview empty_a empty_b)
+
 message(STATUS "bridge checks passed: ${checks}")
