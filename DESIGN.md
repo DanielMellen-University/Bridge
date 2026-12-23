@@ -199,6 +199,38 @@ stages a file or writes the record.
 
 A missing record is a first sync: the output says so, because without a baseline a deletion looks like a file that was never there, and the sync writes the record at the end. There are no labels on a first sync. Ignore rules apply to the record as they do to the scans, and mode bits are not recorded; the opt-in permission comparison stays a scan-time check. The state paths are inspected without following links on every sync, and a linked state folder or record is reported as damaged. A fresh permission-aware record gets mode 0644.
 
+## Sync operation journal
+
+The journal is separate from last-sync comparison state. Each event is a
+new immutable `.entry` beneath the owner-private
+`DEST/.bridge/log`; publication uses the existing no-replace atomic file
+writer. POSIX uses owner-only descriptors and refuses extended or unknown
+ACLs; Windows validates a private protected directory ACL, an owner-only
+entry ACL, and no reparse points. Every path and accepted basename is
+checked on the native side. The clock comes from the local OS in UTC;
+the timestamp, fractional clock and unique suffix let the view select
+recent entries without a user-writable index. There are no payload bytes or
+per-file content fingerprints.
+
+Records have a version header, escaped folder labels, UTC finish time,
+effective sync mode and explicit outcome. One change row records each
+known-completed action (including a new destination root when created),
+with a footer count. The encoder bounds fields and the record; the view
+validates the entire selected record and the count before displaying any
+output. Default 20, maximum 100 selected entries, 65,536 directory entries,
+256 KiB per record, 4 MiB per display. Unknown filenames are not record
+inputs. A matched entry that is linked, too broad, incomplete, malformed
+or oversized is rejected, not partially printed or repaired.
+
+Preview, scan and preflight failures never write an entry. After apply, a
+completed or controlled incomplete attempt may append, even if it has no
+changed data. An interrupt before the append is an explicit evidence gap;
+an exhausted or unsafe log does not cause rollback. The existing baseline's
+publication and any post-rename durability uncertainty are independent
+from the append. Audit gaps and sync-log errors are reported, not disguised
+as file write outcomes. This is local historical operation metadata, not an
+authenticated audit, concurrent writer protocol, or undo mechanism.
+
 ## Relic limits that shape later steps
 
 - No modification times, and no way to set them. Change detection must use contents and sizes, and the record of the last sync must store a content fingerprint.
