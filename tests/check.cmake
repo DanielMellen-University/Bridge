@@ -362,4 +362,16 @@ expect(ignore_type_conflict_sync 0 "copy          other.txt\nsynced: 1 copied, 0
 expect_text(ignore_conflicting_destination tc_d/x "file\n")
 expect_missing(ignore_directory_never_copied tc_d/x/in.txt)
 
+# Display, compare and apply agree on where stars may cross folders.
+put(ignore_wild_s/logs/one.log "skip")
+put(ignore_wild_s/logs/deep/two.log "skip")
+put(ignore_wild_s/logs/deep/keep.txt "copy")
+put(ignore_wild_s/logs/deep/cache/state.bin "skip")
+put(ignore_wild_d/logs/deep/cache/state.bin "preserve")
+expect(ignore_nested_globs 0 "copy          logs/deep/keep.txt\nsynced: 1 copied, 0 updated, 0 folders created\n" "" sync --ignore "logs/**/*.log" --ignore "cache/" ignore_wild_s ignore_wild_d)
+expect_missing(ignore_globstar_zero_depth ignore_wild_d/logs/one.log)
+expect_missing(ignore_globstar_nested ignore_wild_d/logs/deep/two.log)
+expect_text(ignore_nested_cache_preserved ignore_wild_d/logs/deep/cache/state.bin "preserve")
+expect_text(ignore_neighbor_copied ignore_wild_d/logs/deep/keep.txt "copy")
+
 message(STATUS "bridge checks passed: ${checks}")
