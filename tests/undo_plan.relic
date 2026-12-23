@@ -1,0 +1,22 @@
+use std/os
+use ../src/undo_images
+
+fun expect(label, actual, expected)
+    if actual != expected
+        eprint(label + ": expected " + str(expected) + ", got " + str(actual))
+        os.exit(1)
+
+let sum = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+let before = undo_images.file(12, sum, "100:200:ab")
+let encoded = undo_images.state_field(before)
+expect("canonical file image", encoded, "f,12," + sum + ",100:200:ab")
+expect("identity survives image round trip", undo_images.matches(undo_images.parse_field(encoded), before), true)
+expect("equal bytes but replacement identity is not equal", undo_images.matches(before, undo_images.file(12, sum, "100:bad")), false)
+expect("ordinary directory is an identity", undo_images.parse_field("d,a:b").id, "a:b")
+expect("missing path round trip", undo_images.state_field(undo_images.parse_field("-")), "-")
+let rejected = false
+try
+    undo_images.parse_field("f,012," + sum + ",100:200:ab")
+catch e
+    rejected = true
+expect("noncanonical or malformed file field refused", rejected, true)

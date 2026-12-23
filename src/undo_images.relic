@@ -1,0 +1,38 @@
+# A recorded file image carries both content fingerprint and observed
+# native identity. A matching byte sequence alone cannot authorize undo.
+use std/strings
+use two_way_plan
+use two_way_record
+
+fun absent() = {kind: "absent", id: "-"}
+fun dir(id) = {kind: "dir", id: id}
+fun file(size, digest, id) = {kind: "file", size: size, digest: digest, id: id}
+
+fun matches(before, live)
+    return before.id == live.id and two_way_plan.same(before, live)
+
+fun state_field(image)
+    if image.kind == "absent"
+        return "-"
+    if not two_way_record.valid_identity(image.id)
+        fail("undo image has an invalid native identity")
+    if image.kind == "dir"
+        return "d," + image.id
+    if image.kind == "file" and image.size >= 0 and image.size <= 67108864 and two_way_record.valid_digest(image.digest)
+        return "f," + str(image.size) + "," + image.digest + "," + image.id
+    fail("undo image must be an ordinary file, directory or absence")
+
+fun parse_field(text)
+    if text == "-"
+        return absent()
+    let fields = strings.split(text, ",")
+    if len(fields) == 2 and fields[0] == "d" and two_way_record.valid_identity(fields[1])
+        return dir(fields[1])
+    if len(fields) != 4 or fields[0] != "f" or not two_way_record.token(fields[1], "0123456789", 8)
+        fail("invalid undo image fields")
+    if len(fields[1]) > 1 and fields[1][0] == "0"
+        fail("undo image size must be canonical")
+    let size = int(fields[1])
+    if size > 67108864 or not two_way_record.valid_digest(fields[2]) or not two_way_record.valid_identity(fields[3])
+        fail("undo image has invalid size, digest or identity")
+    return file(size, fields[2], fields[3])
