@@ -37,3 +37,17 @@ if permissions.supported()
             invalid = true
         if not invalid
             fail("native file mode accepted a non-regular path")
+    let regular = base + "/dir/file"
+    permissions.set_mode(regular, 416)  # 0640
+    if permissions.mode(regular) != 416
+        fail("applying the ordinary mode did not take effect")
+    for bad in [[regular, 512], [regular, -1], [base + "/link/file", 384], [base + "/dir", 384]]
+        let refused = false
+        try
+            permissions.set_mode(bad[0], bad[1])
+        catch e
+            refused = true
+        if not refused
+            fail("native setter accepted an unsafe path or non-ordinary mode")
+    if permissions.mode(regular) != 416
+        fail("invalid native requests changed the protected mode")

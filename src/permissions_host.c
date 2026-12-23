@@ -60,17 +60,27 @@ static int parent_at(char *path, const char **leaf) {
     }
 }
 
-static const rl_str *path_arg(rl_ctx *cx, rl_value args) {
+static const rl_list *arg_list(rl_value args, size_t count) {
     const rl_list *list;
+    if (args.k != RL_LIST) return NULL;
+    list = (const rl_list *)args.u.o;
+    return list->n == count ? list : NULL;
+}
+
+static const rl_str *path_value(rl_ctx *cx, rl_value value) {
     const rl_str *s;
-    if (args.k == RL_LIST) {
-        list = (const rl_list *)args.u.o;
-        if (list->n == 1 && list->items[0].k == RL_STR) {
-            s = (const rl_str *)list->items[0].u.o;
-            if (s->len && !memchr(s->data, '\0', s->len)) return s;
-        }
+    if (value.k == RL_STR) {
+        s = (const rl_str *)value.u.o;
+        if (s->len && !memchr(s->data, '\0', s->len)) return s;
     }
-    rl_fail(cx, "Bridge permissions expects one nonempty path without NUL");
+    rl_fail(cx, "Bridge permissions expects a nonempty path without NUL");
+    return NULL;
+}
+
+static const rl_str *path_arg(rl_ctx *cx, rl_value args) {
+    const rl_list *list = arg_list(args, 1);
+    if (list) return path_value(cx, list->items[0]);
+    rl_fail(cx, "Bridge permission query takes one path");
     return NULL;
 }
 
@@ -120,6 +130,61 @@ static int path_mode(rl_ctx *cx, rl_value args, rl_value *out) {
     *out = rl_int((long long)(st.st_mode & 0777));
     return RL_OK;
 }
+/* Open only the regular inode named by a no-follow walk. The descriptor
+ * is used for mode updates, not a second path-based chmod. */
+static int open_regular(const rl_str *path, int flags, struct stat *st) {
+    char *copy = malloc(path->len + 1);
+    const char *leaf = NULL;
+    int parent, fd = -1;
+    struct stat before;
+    if (!copy) return -1;
+    memcpy(copy, path->data, path->len + 1);
+    parent = parent_at(copy, &leaf);
+    if (parent >= 0) {
+        if (fstatat(parent, leaf, &before, AT_SYMLINK_NOFOLLOW) == 0 && S_ISREG(before.st_mode))
+            fd = openat(parent, leaf, flags | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
+        close(parent);
+    }
+    free(copy);
+    if (fd >= 0 && (fstat(fd, st) != 0 || !S_ISREG(st->st_mode) ||
+                    st->st_dev != before.st_dev || st->st_ino != before.st_ino)) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+static int ordinary_mode(rl_value value) {
+    return value.k == RL_INT && value.u.i >= 0 && value.u.i <= 0777;
+}
+
+static int set_mode_fd(int fd, const struct stat *st, mode_t mode) {
+    struct stat after;
+    /* Never set special bits and never silently remove them from a
+     * preexisting regular file. */
+    if (st->st_mode & 07000) return -1;
+    if ((st->st_mode & 0777) == mode) return 0;
+    if (fchmod(fd, mode) != 0 || fstat(fd, &after) != 0) return -1;
+    return (after.st_mode & 0777) == mode ? 0 : -1;
+}
+
+static int set_path_mode(rl_ctx *cx, rl_value args, rl_value *out) {
+    const rl_list *list = arg_list(args, 2);
+    const rl_str *path;
+    struct stat st;
+    int fd, result;
+    if (!list || !ordinary_mode(list->items[1]))
+        return rl_fail(cx, "Bridge requires an ordinary file mode in 0000..0777");
+    path = path_value(cx, list->items[0]);
+    if (!path) return RL_ERR;
+    fd = open_regular(path, O_RDONLY, &st);
+    if (fd < 0) return rl_fail(cx, "cannot open regular permission target without following links");
+    result = set_mode_fd(fd, &st, (mode_t)list->items[1].u.i);
+    close(fd);
+    if (result != 0) return rl_fail(cx, "cannot apply and verify ordinary file permissions");
+    *out = rl_none();
+    return RL_OK;
+}
 #endif
 
 static int bridge_host_call(rl_ctx *cx, rl_fun *self, int argc,
@@ -147,6 +212,13 @@ static int bridge_host_call(rl_ctx *cx, rl_fun *self, int argc,
     if (argc == 2 && named(argv[0], "bridge_permissions_mode")) {
 #if defined(BRIDGE_POSIX_MODES)
         return path_mode(cx, argv[1], out);
+#else
+        return rl_fail(cx, "file permissions are unsupported");
+#endif
+    }
+    if (argc == 2 && named(argv[0], "bridge_permissions_set")) {
+#if defined(BRIDGE_POSIX_MODES)
+        return set_path_mode(cx, argv[1], out);
 #else
         return rl_fail(cx, "file permissions are unsupported");
 #endif

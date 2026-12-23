@@ -6,3 +6,6 @@ fun kind(path) = host_call("bridge_permissions_kind", [path])
 
 # Return only the nine POSIX read/write/execute bits of a regular file.
 fun mode(path) = host_call("bridge_permissions_mode", [path])
+
+# Adjust a regular file through a descriptor, with no symlink traversal.
+fun set_mode(path, value) = host_call("bridge_permissions_set", [path, value])
