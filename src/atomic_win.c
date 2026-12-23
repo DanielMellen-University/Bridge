@@ -515,6 +515,11 @@ static int matches_bytes(HANDLE file, const BY_HANDLE_FILE_INFORMATION *info,
 }
 
 int bridge_tw_remove(const char *root, const char *relative, const char *expected, size_t length) {
+    return bridge_tw_remove_checked(root, relative, expected, length, NULL, NULL);
+}
+
+int bridge_tw_remove_checked(const char *root, const char *relative, const char *expected, size_t length,
+                             bridge_remove_guard guard, void *cookie) {
     struct bridge_win_target target;
     HANDLE object;
     BY_HANDLE_FILE_INFORMATION info;
@@ -536,6 +541,10 @@ int bridge_tw_remove(const char *root, const char *relative, const char *expecte
         goto done;
     }
     if (!ordinary_stored_metadata(object, info.dwFileAttributes & ~FILE_ATTRIBUTE_DIRECTORY)) goto done;
+    if (guard && !guard(cookie)) {
+        result = BRIDGE_WRITE_ARCHIVE;
+        goto done;
+    }
     FILE_DISPOSITION_INFO disposition;
     disposition.DeleteFile = TRUE;
     if (SetFileInformationByHandle(object, FileDispositionInfo, &disposition, sizeof disposition))

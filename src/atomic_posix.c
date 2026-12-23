@@ -388,6 +388,11 @@ static int no_delete_metadata(int fd) {
 }
 
 int bridge_tw_remove(const char *root, const char *relative, const char *expected, size_t length) {
+    return bridge_tw_remove_checked(root, relative, expected, length, NULL, NULL);
+}
+
+int bridge_tw_remove_checked(const char *root, const char *relative, const char *expected, size_t length,
+                             bridge_remove_guard guard, void *cookie) {
     const char *leaf = NULL;
     char *copy;
     int parent, original = -1, result = BRIDGE_WRITE_ERROR;
@@ -406,14 +411,19 @@ int bridge_tw_remove(const char *root, const char *relative, const char *expecte
         result = BRIDGE_WRITE_CHANGED;
         goto done;
     }
+    if (guard && !guard(cookie)) {
+        result = BRIDGE_WRITE_ARCHIVE;
+        goto done;
+    }
     if (bridge_stage_open(parent, nonce(), &stage) != 0) goto done;
     if (renameat(parent, leaf, stage.fd, "payload") != 0) {
         bridge_stage_close(parent, &stage);
         goto done;
     }
+    const int archive_valid = !guard || guard(cookie);
     /* The rename may have changed ctime. Compare the moved entry with
      * the still-open original, then re-check bytes and metadata. */
-    if (fstat(original, &opened) != 0 || fstatat(stage.fd, "payload", &moved, AT_SYMLINK_NOFOLLOW) != 0 ||
+    if (!archive_valid || fstat(original, &opened) != 0 || fstatat(stage.fd, "payload", &moved, AT_SYMLINK_NOFOLLOW) != 0 ||
         opened.st_dev != moved.st_dev || opened.st_ino != moved.st_ino ||
         opened.st_uid != geteuid() || !no_delete_metadata(original) ||
         (folder ? !S_ISDIR(moved.st_mode) : (!same_file(&opened, &moved) ||
@@ -421,7 +431,7 @@ int bridge_tw_remove(const char *root, const char *relative, const char *expecte
         unlinkat(stage.fd, "payload", folder ? AT_REMOVEDIR : 0) != 0) {
         if (publish(stage.fd, parent, leaf, 1) == 0) {
             bridge_stage_close(parent, &stage);
-            result = BRIDGE_WRITE_CHANGED;
+            result = archive_valid ? BRIDGE_WRITE_CHANGED : BRIDGE_WRITE_ARCHIVE;
         } else {
             /* A concurrent new entry prevented restoration. Keep the
              * displaced object private instead of purging or overwriting. */
