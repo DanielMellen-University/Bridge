@@ -108,3 +108,10 @@ if permissions.supported()
         refused_hardlink = true
     if not refused_hardlink or permissions.read(base + "/hard-original") != "fixture hardlink bytes"
         fail("permission-aware copy through a hard link changed another name")
+
+if permissions.octal(0) != "0000" or permissions.octal(511) != "0777"
+    fail("mode display lost a leading zero or a permission digit")
+if permissions.transition(416, 489) != "mode 0640 -> 0751"
+    fail("permission transition display must spell out old and new modes")
+if permissions.transition(none, 384) != "mode 0600"
+    fail("new-file mode display needs no invented old permission")

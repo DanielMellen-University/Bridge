@@ -27,3 +27,13 @@ fun mkdir(path) = host_call("bridge_permissions_mkdir", [path])
 # Size and mode come from the same no-follow stat snapshot. Existing
 # hard-linked and special-mode destinations are not safe mode targets.
 fun info(path) = host_call("bridge_permissions_info", [path])
+
+# Render ordinary modes consistently, including leading zeros.
+fun octal(value)
+    let digits = "01234567"
+    return "0" + digits[int(value / 64)] + digits[int(value / 8) % 8] + digits[value % 8]
+
+fun transition(before, after)
+    if before == none
+        return "mode " + octal(after)
+    return "mode " + octal(before) + " -> " + octal(after)
