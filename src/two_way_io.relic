@@ -1,5 +1,6 @@
 # Two-way only: no ordinary files.read or recursive walker fallback.
 fun pair(left, right) = host_call("bridge_tw_pair", [left, right])
+fun size(bytes) = host_call("bridge_tw_size", [bytes])
 fun digest(bytes) = host_call("bridge_tw_digest", [bytes])
 fun read(root, path, private_file = false) = host_call("bridge_tw_read", [root, path, private_file])
 fun list(root, path) = host_call("bridge_tw_list", [root, path])

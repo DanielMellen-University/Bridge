@@ -16,10 +16,10 @@ fun state(root, path, kind)
     if kind != "file"
         fail("unsafe object")
     let bytes = two_way_io.read(root, path)
-    return two_way_plan.regular(len(bytes), two_way_io.digest(bytes))
+    return two_way_plan.regular(two_way_io.size(bytes), two_way_io.digest(bytes))
 
 fun capture(root, rules)
-    let out = {states: {}, listed: {}, count: 0, problem: ""}
+    let out = {states: {}, listed: {}, count: 0, path_bytes: 0, problem: ""}
     let queue = [{path: "", depth: 0}]
     let i = 0
     while i < len(queue)
@@ -39,7 +39,8 @@ fun capture(root, rules)
                 next
             let child = scan.join(dir.path, name)
             out.count = out.count + 1
-            if out.count > 131072 or len(child) > 4096
+            out.path_bytes = out.path_bytes + two_way_io.size(child)
+            if out.count > 131072 or two_way_io.size(child) > 4096 or out.path_bytes > 8388608
                 out.problem = "two-way tree exceeds the supported entry or path limit"
                 return out
             if child in out.listed

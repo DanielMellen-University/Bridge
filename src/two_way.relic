@@ -147,7 +147,7 @@ fun verify_path(root, path, expected)
         return none
     if expected.kind == "file" and kind == "file"
         let bytes = two_way_io.read(root, path)
-        if two_way_plan.same(expected, two_way_plan.regular(len(bytes), two_way_io.digest(bytes)))
+        if two_way_plan.same(expected, two_way_plan.regular(two_way_io.size(bytes), two_way_io.digest(bytes)))
             return bytes
     fail("a path changed since planning")
 

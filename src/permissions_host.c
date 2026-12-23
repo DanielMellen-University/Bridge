@@ -26,6 +26,7 @@ int bridge_log_host_append(rl_ctx *cx, rl_value args, rl_value *out);
 int bridge_log_host_view(rl_ctx *cx, rl_value args, rl_value *out);
 
 int bridge_tw_host_pair(rl_ctx *cx, rl_value args, rl_value *out);
+int bridge_tw_host_size(rl_ctx *cx, rl_value args, rl_value *out);
 int bridge_tw_host_digest(rl_ctx *cx, rl_value args, rl_value *out);
 int bridge_tw_host_read(rl_ctx *cx, rl_value args, rl_value *out);
 int bridge_tw_host_list(rl_ctx *cx, rl_value args, rl_value *out);
@@ -438,6 +439,8 @@ static int bridge_host_call(rl_ctx *cx, rl_fun *self, int argc,
     (void)self;
     if (argc == 2 && named(argv[0], "bridge_tw_pair"))
         return bridge_tw_host_pair(cx, argv[1], out);
+    if (argc == 2 && named(argv[0], "bridge_tw_size"))
+        return bridge_tw_host_size(cx, argv[1], out);
     if (argc == 2 && named(argv[0], "bridge_tw_digest"))
         return bridge_tw_host_digest(cx, argv[1], out);
     if (argc == 2 && named(argv[0], "bridge_tw_read"))

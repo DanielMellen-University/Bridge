@@ -23,7 +23,7 @@ fun load(root, pair)
     if kind != "file"
         fail("two-way record path is not a regular file")
     let text = two_way_io.read(root, BASELINE, true)
-    if len(text) > 16777216 or len(text) < 72 or not strings.ends_with(text, "\n")
+    if two_way_io.size(text) > 16777216 or len(text) < 72 or not strings.ends_with(text, "\n")
         fail("two-way record is truncated or exceeds the supported size")
     let end = len(text) - 72
     let body = slice(text, 0, end)
@@ -37,7 +37,7 @@ fun load(root, pair)
 
 fun encoded(pair, states)
     let body = two_way_record.encode_body(pair, states)
-    if len(body) > 16777144
+    if two_way_io.size(body) > 16777144
         fail("two-way record exceeds the supported size")
     return body + "sha256 " + two_way_io.digest(body) + "\n"
 

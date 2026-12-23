@@ -114,3 +114,11 @@ int bridge_tw_host_remove(rl_ctx *cx, rl_value args, rl_value *out) {
     *out = rl_str_new(label, strlen(label));
     return RL_OK;
 }
+
+int bridge_tw_host_size(rl_ctx *cx, rl_value args, rl_value *out) {
+    const rl_list *list = arguments(args, 1);
+    if (!list || list->items[0].k != RL_STR) return rl_fail(cx, "byte size expects bytes");
+    const rl_str *bytes = (const rl_str *)list->items[0].u.o;
+    *out = rl_int((long long)bytes->len);
+    return RL_OK;
+}
