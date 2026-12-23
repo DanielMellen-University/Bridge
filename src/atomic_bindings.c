@@ -51,7 +51,7 @@ static int host_write(rl_ctx *cx, rl_value args, rl_value *out, int checked) {
     const rl_list *list = arguments(args, checked ? 7 : 6);
     const char *root, *relative;
     const rl_str *bytes;
-    struct bridge_write_options options = {.mode = -1};
+    struct bridge_write_options options = {-1, 0, NULL, NULL, NULL, 0, NULL, 0};
     int result;
     const char *label;
     if (!list || !(root = path(list->items[0])) || !(relative = path(list->items[1])) ||

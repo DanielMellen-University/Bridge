@@ -34,7 +34,7 @@ int main(int argc, char **argv) {
     if (bridge_tw_list(argv[1], "nested", found, &count) || count != 1 ||
         !bridge_tw_list(argv[1], "../right", found, &count) ||
         !bridge_tw_list(argv[1], "nested/input.txt", found, &count)) return 7;
-    struct bridge_write_options opts = {.mode = -1, .expected = "not old", .expected_length = 7};
+    struct bridge_write_options opts = {-1, 0, NULL, NULL, NULL, 0, "not old", 7};
     if (bridge_atomic_write(argv[1], "nested/input.txt", "updated", 7, &opts) != BRIDGE_WRITE_CHANGED)
         return 8;
     opts.expected = "fixture";
