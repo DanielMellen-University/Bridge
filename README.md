@@ -174,17 +174,39 @@ shows whether bytes would be copied and the planned destination mode
 (e.g. `0750 -> 0640`) without writing or creating anything. Ignore rules
 work the same way and are applied before path inspection.
 
-Bridge does not copy directory permissions, ownership, ACLs, or special mode
-bits. To avoid touching another path, the permission-aware walk refuses
-symlinks that were not ignored; the plan also refuses to modify hard-linked
-or special-mode destinations, or change modes on files the current user
-does not own. Before a content update, Bridge verifies mode-change access
-without broadening the old bytes' permissions. It grants any newly requested
-access only after writing the replacement bytes. These checks do not make
-a sync transactional: a failure may leave previously completed copies,
-partial new contents, or a more restrictive mode.
-Windows and other unsupported builds explain the skip and keep operating
-in content-only mode.
+Bridge does not copy directory permissions, ownership, ACLs or special mode
+bits. The permission-aware walk refuses symlinks that were not ignored.
+Bridge refuses protected destination files instead of overwriting another
+link or broadening access to the old bytes. A content update applies its
+mode to the complete staged replacement, not to the old file. Windows
+explains that ordinary POSIX modes are unsupported and keeps syncing file
+contents when it can safely preserve the destination's access controls.
+
+## Resume an interrupted sync
+
+Run the same `bridge sync SOURCE DEST` command again, with the same ignore
+and permission options. Bridge compares the live folders and skips work
+that already landed. It writes each replacement beside its target, flushes
+the bytes, then publishes it as one same-volume filesystem operation. An
+interruption can leave some complete new files and some old ones, but never
+a half-written file at its final name. A new name is never replaced if it
+was occupied after planning. Bridge does not roll back completed copies.
+
+The last-sync record is replaced only when all actions finish and the
+resulting folders are checked. If a run stops early, the older record still
+works; a retry can finish the data phase or refresh just the record. A
+staged file may remain under a reserved `.bridge-stage-` directory with a
+16-hex-digit suffix. Bridge never scans or copies names of that form, or
+deletes a stale directory that might belong to another run. After confirming
+no sync is active, you may remove abandoned staging directories yourself.
+Preview never creates staging or state files.
+
+Use one sync writer per destination and avoid editing either tree while it
+runs. This is per-file process-interruption safety on a filesystem supporting
+atomic renames, not a multi-file transaction, arbitrary shared-filesystem
+race protection or a power-loss recovery guarantee. Link, reparse-point,
+unsupported access-control or filesystem cases can fail safely rather than
+using the old direct-write path.
 
 ## Exit codes
 
