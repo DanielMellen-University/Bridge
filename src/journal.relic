@@ -1,0 +1,41 @@
+# Private append-only sync operation metadata. No file bytes, fingerprints,
+# command lines, credentials, environment, or resolved paths enter an entry.
+use std/strings
+
+fun status(dest) = host_call("bridge_log_status", [dest])
+fun escape(value) = host_call("bridge_log_escape", [value])
+fun view(dest, limit) = host_call("bridge_log_view", [dest, limit])
+
+fun append_entry(source, dest, with_modes, outcome, completed)
+    if len(completed) > 4096
+        return "too many completed changes for a bounded log entry"
+    try
+        let stamp = host_call("bridge_log_stamp", [])
+        let mode = "content"
+        if with_modes
+            mode = "permissions"
+        let lines = ["bridge-sync-log 1", "time " + stamp.time,
+                     "source " + escape(source), "destination " + escape(dest),
+                     "mode " + mode, "outcome " + outcome]
+        let size = 0
+        for line in lines
+            size = size + len(line) + 1
+        for item in completed
+            let line = "change " + item.kind + " " + escape(item.path)
+            size = size + len(line) + 1
+            if size > 262144
+                return "completed change list exceeds the bounded log entry size"
+            append(lines, line)
+        let end = "end " + str(len(completed))
+        if size + len(end) + 1 > 262144
+            return "operation metadata exceeds the bounded log entry size"
+        append(lines, end)
+        let text = strings.join(lines, "\n") + "\n"
+        let saved = host_call("bridge_log_append", [dest, stamp.entry, text])
+        if saved == "ok"
+            return ""
+        if saved == "published-uncertain"
+            return "entry was published but durability could not be confirmed"
+        return "a private log entry could not be created"
+    catch e
+        return "a complete private log entry could not be saved"

@@ -9,13 +9,14 @@ use plan
 use apply
 use record
 use completion
+use journal
 use std/lists
 use std/strings
 use std/files
 
 let VERSION = "0.1.0"
 
-let USAGE = "usage: bridge scan [--permissions] [--ignore PATTERN] [--ignore-file FILE] LEFT RIGHT\n       bridge sync [--preview] [--permissions] [--ignore PATTERN] [--ignore-file FILE] SOURCE DEST\n       bridge --help\n       bridge --version"
+let USAGE = "usage: bridge scan [--permissions] [--ignore PATTERN] [--ignore-file FILE] LEFT RIGHT\n       bridge sync [--preview] [--permissions] [--ignore PATTERN] [--ignore-file FILE] SOURCE DEST\n       bridge log [--limit COUNT] DEST\n       bridge --help\n       bridge --version"
 
 fun usage()
     print("bridge {VERSION}: keep two folders the same")
@@ -29,6 +30,7 @@ fun usage()
     print("                    show what sync would do, changing nothing")
     print("  sync records each sync in DEST/.bridge/last-sync.txt, so the")
     print("                    next sync can tell which side changed or deleted a path")
+    print("  log DEST          show the newest private sync log entries")
     print("")
     print("permission options:")
     print("  --permissions   include ordinary file modes when supported")
@@ -280,6 +282,34 @@ fun run_sync(rest)
             eprint("bridge: the next sync will be a first sync")
         os.exit(3)
 
+fun run_log(rest)
+    let args = rest
+    let limit = 20
+    if len(args) > 0 and args[0] == "--limit"
+        if len(args) < 2 or len(args[1]) > 3 or not strings.is_digits(args[1])
+            usage_error("log --limit needs a count from 1 to 100")
+        limit = int(args[1])
+        if limit < 1 or limit > 100
+            usage_error("log --limit needs a count from 1 to 100")
+        args = slice(args, 2, len(args))
+    let no_options = len(args) > 0 and args[0] == "--"
+    if no_options
+        args = slice(args, 1, len(args))
+    if len(args) != 1
+        usage_error("log needs one destination folder, DEST")
+    if not no_options and strings.starts_with(args[0], "-") and args[0] != "-"
+        usage_error("unknown option '{args[0]}' for log (use -- before a folder name starting with '-')")
+    let text = ""
+    try
+        text = journal.view(scan.clean_root(args[0]), limit)
+    catch e
+        eprint("bridge: cannot read the private sync log (unsafe, damaged or exceeds limits)")
+        os.exit(3)
+    if text == ""
+        print("no sync log entries")
+    else
+        print(slice(text, 0, len(text) - 1))
+
 fun main()
     let args = os.args()
     # "--" ends the options, so a folder named like an option can follow it.
@@ -293,6 +323,9 @@ fun main()
         return
     if args[0] == "--version" or args[0] == "version"
         print("bridge {VERSION}")
+        return
+    if args[0] == "log"
+        run_log(slice(args, 1, len(args)))
         return
     if args[0] == "scan"
         let options = command_options(slice(args, 1, len(args)), "scan")
