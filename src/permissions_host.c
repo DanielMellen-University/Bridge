@@ -284,12 +284,13 @@ static int ordinary_mode(rl_value value) {
     return value.k == RL_INT && value.u.i >= 0 && value.u.i <= 0777;
 }
 
-static int set_mode_fd(int fd, const struct stat *st, mode_t mode) {
-    struct stat after;
-    /* Never set special bits and never silently remove them from a
-     * preexisting regular file. */
-    if ((st->st_mode & 07000) || st->st_nlink != 1) return -1;
-    if ((st->st_mode & 0777) == mode) return 0;
+static int set_mode_fd(int fd, mode_t mode) {
+    struct stat current, after;
+    /* Recheck this descriptor after a byte write, not the pre-write
+     * snapshot. Never set special bits or change a linked target. */
+    if (fstat(fd, &current) != 0 || !S_ISREG(current.st_mode)) return -1;
+    if ((current.st_mode & 07000) || current.st_nlink != 1) return -1;
+    if ((current.st_mode & 0777) == mode) return 0;
     if (fchmod(fd, mode) != 0 || fstat(fd, &after) != 0) return -1;
     return (after.st_mode & 0777) == mode ? 0 : -1;
 }
@@ -305,7 +306,7 @@ static int set_path_mode(rl_ctx *cx, rl_value args, rl_value *out) {
     if (!path) return RL_ERR;
     fd = open_regular(path, O_RDONLY, &st);
     if (fd < 0) return rl_fail(cx, "cannot open regular permission target without following links");
-    result = set_mode_fd(fd, &st, (mode_t)list->items[1].u.i);
+    result = set_mode_fd(fd, (mode_t)list->items[1].u.i);
     close(fd);
     if (result != 0) return rl_fail(cx, "cannot apply and verify ordinary file permissions");
     *out = rl_none();
@@ -353,7 +354,7 @@ static int write_regular(rl_ctx *cx, rl_value args, rl_value *out) {
         if (wrote <= 0) goto fail;
         used += (size_t)wrote;
     }
-    if (set_mode_fd(fd, &st, (mode_t)list->items[2].u.i) != 0) goto fail;
+    if (set_mode_fd(fd, (mode_t)list->items[2].u.i) != 0) goto fail;
     if (close(fd) != 0) return rl_fail(cx, "cannot finish permission-aware file copy");
     *out = rl_none();
     return RL_OK;
