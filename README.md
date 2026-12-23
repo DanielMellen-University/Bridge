@@ -68,7 +68,7 @@ update        2026/trip.jpg
 synced: 1 copied, 1 updated, 1 folder created
 ```
 
-When DEST already has everything, it prints `nothing to copy`. Running sync again after a successful sync changes nothing. Add `--preview` to see the plan first, as described below.
+When DEST already has everything, it prints `nothing to copy`. Running sync again after a successful sync changes nothing. Add `--preview` to see the plan first, as described below. Each successful sync also writes a last-sync record in DEST, described below.
 
 If a path is a file on one side and a folder on the other, sync reports each such conflict, copies nothing and exits 1. If a path cannot be read, sync stops before writing anything and exits 3. If a file cannot be written to DEST, the other changes still run, the files that failed are listed and sync exits 3.
 
@@ -89,6 +89,35 @@ preview: 1 to copy, 1 to update, 1 folder to create (nothing changed)
 ```
 
 A path that is a file on one side and a folder on the other is shown as a `conflict` line, the summary says the preview stopped, and preview exits 1. A path that cannot be read exits 3, as with sync.
+
+## The last-sync record
+
+After each successful sync, Bridge stores a record of what every path looked like on both sides in `DEST/.bridge/last-sync.txt`. The `.bridge` folder at the top of either folder is reserved for Bridge state: it is never scanned, compared or copied, so do not keep your own files there. A `.bridge` folder deeper in the tree is ordinary data. The record belongs to the DEST folder and assumes the same SOURCE and DEST pair each time; if you point a different source at the same dest, delete the record first so the next sync starts fresh.
+
+The next sync compares both folders against the record and labels each path that moved:
+
+| Label | Meaning |
+|---|---|
+| `new-left` / `new-right` | the path appeared on that side since the last sync |
+| `changed-left` / `changed-right` | only that side's contents changed |
+| `changed-both` | both sides changed, including a deletion against a change |
+| `deleted-left` / `deleted-right` | the path was deleted on that side |
+| `deleted-both` | the path was deleted on both sides |
+
+Labels ride along on the plan lines, and a labelled path with no action gets its own line:
+
+```
+$ bridge sync photos photos-backup
+update        2026/trip.jpg (changed-left)
+copy          old/scan.png (deleted-right)
+deleted-left  notes.txt
+new-right     scratch.txt
+synced: 1 copied, 1 updated, 0 folders created
+```
+
+Sync is still one-way, so the labels are detection, not yet two-way copying: SOURCE still wins. A file deleted in SOURCE is reported as `deleted-left` and its DEST copy is left alone, and it stays known as a dest-only file instead of looking new on later syncs. A file deleted in DEST is reported as `deleted-right` and restored from SOURCE, never mistaken for a new source file. A DEST edit is reported as `changed-right` or `changed-both` and then overwritten. Two-way sync, conflict copies and a trash folder are later steps that will act on these labels.
+
+The first sync into a dest has no record to compare against, so it says `first sync: no last-sync record, so deletions cannot be detected yet` and writes the record at the end. Preview shows the same labels and the same first-sync note, and never writes the record. If the record is damaged, sync and preview stop with exit 3, change nothing, and say so; delete `DEST/.bridge/last-sync.txt` to recover, at the cost of one first sync. A sync that stops on a conflict or a failed write does not update the record, so the next sync still compares against the last successful baseline. Ignore rules apply to the record too: ignored paths are not recorded, and a recorded path that later rules skip is dropped rather than reported as deleted.
 
 ## Ignore files and folders
 
@@ -164,7 +193,7 @@ in content-only mode.
 | 0 | the folders are the same, sync finished, or help or version was printed |
 | 1 | scan found differences, or sync/preview stopped on a conflict or unsafe destination |
 | 2 | wrong command or arguments |
-| 3 | a folder is missing or not a folder, a path could not be read, or sync could not write a file |
+| 3 | a folder is missing or not a folder, a path could not be read, sync could not write a file, or the last-sync record is damaged |
 
 Errors go to standard error. When a path cannot be read, scan stops with exit 3 and prints no list.
 
@@ -180,7 +209,8 @@ bridge scan -- -left -right
 
 - In content-only mode, symbolic links are followed. A link to a folder is scanned as that folder. A broken link stops the scan with exit 3.
 - Modification times are not compared. Ordinary file permissions are compared only with --permissions on supported builds.
-- Every file is read whole to compare it.
+- Every file is read whole to compare it, and sync reads every file on both sides to fingerprint it for the last-sync record.
+- A top-level `.bridge` folder in either folder is reserved for Bridge state and is skipped.
 
 ## More
 
