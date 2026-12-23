@@ -310,3 +310,7 @@ relic_add_program(bridge_trash_plan tests/trash_plan.relic
           "${CMAKE_CURRENT_SOURCE_DIR}/src/two_way_record.relic")
 add_test(NAME bridge_trash_plan
   COMMAND ${CMAKE_COMMAND} -E env RELIC_LEAK_CHECK=1 $<TARGET_FILE:bridge_trash_plan>)
+
+add_executable(bridge_trash_native tests/trash_native.c src/trash_native.c src/log_name.c)
+target_include_directories(bridge_trash_native PRIVATE src)
+add_test(NAME bridge_trash_native COMMAND bridge_trash_native)
