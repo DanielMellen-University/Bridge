@@ -568,7 +568,7 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
     struct owner_only policy = {0};
     int result = BRIDGE_WRITE_ERROR;
     size_t at = 0;
-    if (opts->owner_private && !opts->fresh) return BRIDGE_WRITE_METADATA;
+    if (opts->owner_private && !opts->fresh && !opts->expected) return BRIDGE_WRITE_METADATA;
     if (opts->mode != -1 || prepare_target(root, relative, &target) != 0) return -1;
     if (!opts->fresh) {
         old = CreateFileW(target.path, GENERIC_READ | GENERIC_WRITE | FILE_READ_ATTRIBUTES | READ_CONTROL,
@@ -588,6 +588,11 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
         if (attrs != INVALID_FILE_ATTRIBUTES || reason != ERROR_FILE_NOT_FOUND) goto done;
     }
     if (!private_policy(&policy, 0, opts->owner_private)) goto done;
+    if (opts->owner_private && !opts->fresh &&
+        !owner_only_handle(old, policy.user->User.Sid, 1, 0, 1)) {
+        result = BRIDGE_WRITE_METADATA;
+        goto done;
+    }
     file = create_sibling(target.parent, GENERIC_WRITE | DELETE | FILE_READ_ATTRIBUTES | READ_CONTROL | WRITE_DAC,
                           &policy.attributes);
     if (failed(file) || !ordinary(file, &current) ||
@@ -619,7 +624,7 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
     if ((!opts->fresh && !SetFileTime(file, &prior.ftCreationTime, NULL, NULL)) ||
         (!opts->owner_private && !apply_final_security(opts->fresh ? reference : old, file)) ||
         (opts->owner_private && (!owner_only_handle(file, policy.user->User.Sid, 1, 0, 1) ||
-                                 !same_security(reference, file))) || !FlushFileBuffers(file)) {
+                                 !same_security(opts->fresh ? reference : old, file))) || !FlushFileBuffers(file)) {
         result = BRIDGE_WRITE_METADATA;
         goto done;
     }

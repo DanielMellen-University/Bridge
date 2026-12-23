@@ -63,6 +63,7 @@ static int host_write(rl_ctx *cx, rl_value args, rl_value *out, int checked) {
     options.mode = (int)list->items[3].u.i;
     options.fresh = list->items[4].u.b;
     if (checked) {
+        options.owner_private = list->items[5].u.b;
         rl_value before = list->items[6];
         if (!options.fresh && before.k == RL_STR) {
             const rl_str *expected = (const rl_str *)before.u.o;
