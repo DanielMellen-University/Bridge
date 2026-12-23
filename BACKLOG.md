@@ -2,7 +2,7 @@
 
 1. Repository setup, CI on Linux and Windows, and a command that scans two folders and lists differences. Done.
 2. One-way sync that copies new and changed files. Done.
-3. Preview mode that shows every planned change without applying it.
+3. Preview mode that shows every planned change without applying it. Done.
 4. Record of the last sync, to tell which side changed a file and detect deletions.
 5. Two-way sync using that record.
 6. Conflicts keep both copies, with names showing which side each came from.
