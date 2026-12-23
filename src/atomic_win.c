@@ -124,15 +124,26 @@ done:
     return result;
 }
 
+static int same_directory(const BY_HANDLE_FILE_INFORMATION *a, const BY_HANDLE_FILE_INFORMATION *b) {
+    return a->dwVolumeSerialNumber == b->dwVolumeSerialNumber &&
+           a->nFileIndexHigh == b->nFileIndexHigh && a->nFileIndexLow == b->nFileIndexLow;
+}
+
 static int includes_directory(const struct bridge_win_target *dir, const BY_HANDLE_FILE_INFORMATION *needle) {
     for (size_t i = 0; i < dir->count; ++i) {
         BY_HANDLE_FILE_INFORMATION here;
         if (!GetFileInformationByHandle(dir->guard[i], &here)) return -1;
-        if (here.dwVolumeSerialNumber == needle->dwVolumeSerialNumber &&
-            here.nFileIndexHigh == needle->nFileIndexHigh && here.nFileIndexLow == needle->nFileIndexLow)
-            return 1;
+        if (same_directory(&here, needle)) return 1;
     }
-    return 0;
+    /* prepare_target guards each named ancestor. A drive root has no
+     * component of its own and must also participate in overlap checks. */
+    wchar_t drive[] = {dir->path[0], L':', L'\\', L'\0'};
+    HANDLE top = lock_directory(drive);
+    BY_HANDLE_FILE_INFORMATION info;
+    if (failed(top)) return -1;
+    int result = GetFileInformationByHandle(top, &info) ? same_directory(&info, needle) : -1;
+    CloseHandle(top);
+    return result;
 }
 
 int bridge_tw_pair(const char *left, const char *right, struct bridge_root_pair *out) {

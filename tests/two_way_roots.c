@@ -11,7 +11,7 @@ static int found(const char *name, void *context) {
 
 int main(int argc, char **argv) {
     struct bridge_root_pair pair, reverse;
-    if (argc != 4) return 1;
+    if (argc != 4 && argc != 5) return 1;
     if (bridge_tw_pair(argv[1], argv[2], &pair) ||
         bridge_tw_pair(argv[2], argv[1], &reverse)) return 2;
     if (strcmp(pair.left, reverse.right) || strcmp(pair.right, reverse.left) ||
@@ -19,6 +19,9 @@ int main(int argc, char **argv) {
     if (!bridge_tw_pair(argv[1], argv[3], &reverse) ||
         !bridge_tw_pair(argv[3], argv[1], &reverse) ||
         !bridge_tw_pair(argv[1], argv[1], &reverse)) return 4;
+    if (argc == 5 &&
+        (!bridge_tw_pair(argv[1], argv[4], &reverse) ||
+         !bridge_tw_pair(argv[4], argv[1], &reverse))) return 15;
     char *bytes = NULL;
     size_t n = 0;
     if (bridge_tw_read(argv[1], "nested/input.txt", 0, &bytes, &n) ||
