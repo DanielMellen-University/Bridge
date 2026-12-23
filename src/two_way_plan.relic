@@ -71,3 +71,19 @@ fun subtree_conflicts(actions)
                 append(out, {path: a.path, child: b.path})
                 break
     return out
+
+# Plan application copies parents before children and removes children
+# before parents. Conflicts must be rejected separately before applying.
+fun ordered(actions)
+    let out = []
+    let removals = []
+    for a in actions
+        if candidate_deletion(a)
+            append(removals, a)
+        else if a.kind != "conflict"
+            append(out, a)
+    let i = len(removals) - 1
+    while i >= 0
+        append(out, removals[i])
+        i = i - 1
+    return out

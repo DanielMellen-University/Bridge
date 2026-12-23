@@ -48,3 +48,13 @@ expect("identify deleted folder", blocked[0].path, "docs")
 expect("identify conflicting child", blocked[0].child, "docs/new")
 let left_only_same = two_way_plan.actions(folder_history, {"docs": dir, "docs/old": a}, {})
 expect("folder removal allows unchanged descendants", len(two_way_plan.subtree_conflicts(left_only_same)), 0)
+
+let mixed = two_way_plan.actions(folder_history,
+    {"new": dir, "new/a": b, "always-conflict": a},
+    {"docs": dir, "docs/old": a, "always-conflict": b})
+let ordered = two_way_plan.ordered(mixed)
+expect("only applicable operations are ordered", len(ordered), 4)
+expect("make folder first", ordered[0].path, "new")
+expect("then copy child", ordered[1].path, "new/a")
+expect("remove child before folder", ordered[2].path, "docs/old")
+expect("finally remove empty folder", ordered[3].path, "docs")
