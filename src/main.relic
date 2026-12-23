@@ -197,6 +197,7 @@ fun run_sync(rest)
         for a in bad
             eprint("bridge: conflict at {a.path}: a file on one side and a folder on the other")
         eprint("bridge: sync stopped and copied nothing")
+        eprint("bridge: last-sync record was not updated")
         os.exit(1)
     if with_modes
         let blocked = apply.permission_conflicts(dest, actions)
@@ -241,7 +242,7 @@ fun run_sync(rest)
     if with_modes and len(failures) > 0
         for p in failures
             eprint("bridge: cannot safely apply bytes or permissions at dest: {p}")
-        eprint("bridge: permission sync did not finish")
+        eprint("bridge: permission sync did not finish; last-sync record was not updated")
         os.exit(3)
     let record_problem = ""
     if len(failures) == 0
@@ -255,7 +256,7 @@ fun run_sync(rest)
     if len(failures) > 0
         for p in failures
             eprint("bridge: cannot write dest: {p}")
-        eprint("bridge: sync did not finish")
+        eprint("bridge: sync did not finish; last-sync record was not updated")
         os.exit(3)
     if record_problem != ""
         eprint("bridge: synced, but the last-sync record could not be written: {record_problem}")
