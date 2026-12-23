@@ -154,3 +154,7 @@ if(WIN32)
       -DTMP=${CMAKE_CURRENT_BINARY_DIR}/atomic-windows-security
       -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/atomic_file.cmake)
 endif()
+
+add_executable(bridge_log_codec tests/log_codec.c src/log_codec.c)
+target_include_directories(bridge_log_codec PRIVATE src)
+add_test(NAME bridge_log_codec COMMAND bridge_log_codec)
