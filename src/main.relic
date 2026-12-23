@@ -115,6 +115,13 @@ fun sync_args(rest)
         usage_error("sync needs two folders, SOURCE and DEST")
     return {preview: preview, source: scan.clean_root(folders[0]), dest: scan.clean_root(folders[1])}
 
+
+# A missing record is a first sync: say so plainly, because without a
+# baseline a deletion looks exactly like a file that was never there.
+fun print_first_sync_note(last)
+    if last.status == "missing"
+        print("first sync: no last-sync record, so deletions cannot be detected yet")
+
 fun run_sync(rest)
     let options = command_options(rest, "sync")
     let args = sync_args(options.rest)
@@ -170,6 +177,7 @@ fun run_sync(rest)
     let actions = plan.plan(rows, s, d, with_modes)
     let bad = plan.conflicts(actions)
     if preview and len(bad) > 0
+        print_first_sync_note(last)
         for line in report.plan_lines(actions)
             print(line)
         print(report.preview_conflict_summary(len(bad)))
@@ -201,6 +209,7 @@ fun run_sync(rest)
         eprint("bridge: sync stopped because some paths could not be read")
         os.exit(3)
     if preview
+        print_first_sync_note(last)
         if dest_missing
             print("preview: dest folder '{dest}' would be created")
         for line in report.plan_lines(actions)
@@ -223,6 +232,7 @@ fun run_sync(rest)
             eprint("bridge: cannot safely apply bytes or permissions at dest: {p}")
         eprint("bridge: permission sync did not finish")
         os.exit(3)
+    print_first_sync_note(last)
     for line in report.plan_lines(actions)
         print(line)
     print(report.plan_summary(actions))
