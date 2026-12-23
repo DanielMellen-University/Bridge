@@ -10,6 +10,12 @@
 # fingerprint collision can only blur a classification label, never
 # skip a copy the byte comparison asked for.
 use std/strings
+use std/files
+use std/lists
+use std/maps
+use scan
+use ignore
+use permissions
 
 # Bitwise xor of two bytes, spelled out because Relic has no bitwise
 # operators.
@@ -301,3 +307,82 @@ fun classify(recorded, left, right)
     if equal_state(left, right)
         return "unchanged"
     return "changed-both"
+
+# The current state of every scanned path under root, as a map from
+# path to state. Files are read whole for their fingerprint, so a
+# file that cannot be read lands in errors (as "side: path") and is
+# left out of the map; the caller stops before writing anything.
+fun state_map(root, scanned, with_modes, errors, side)
+    let states = {}
+    for path in maps.keys_sorted(scanned.entries)
+        let entry = scanned.entries[path]
+        if entry.kind == "dir"
+            states[path] = dir_state()
+            next
+        try
+            let text = ""
+            if with_modes
+                text = permissions.read(scan.join(root, path))
+            else
+                text = files.read(scan.join(root, path))
+            states[path] = file_state(entry.size, fingerprint(text))
+        catch e
+            append(errors, side + ": " + path)
+    return states
+
+fun state_or_absent(states, path)
+    if path in states
+        return states[path]
+    return absent_state()
+
+# Classify every path in the record or on either side now, in path
+# order. Ignore rules apply here as they do to the scans: a recorded
+# path the rules now skip is not a deletion, it is simply not part of
+# this sync. Each row is {path, label, kind}; kind is the kind to
+# show the path with, so a deleted folder still ends in "/".
+fun classify_all(recorded, left_states, right_states, rules)
+    let seen = {}
+    for path in recorded
+        seen[path] = true
+    for path in left_states
+        seen[path] = true
+    for path in right_states
+        seen[path] = true
+    let rows = []
+    for path in lists.sort(maps.keys_sorted(seen))
+        if ignore.matches(rules, path)
+            next
+        let entry = none
+        if path in recorded
+            entry = recorded[path]
+        let left = state_or_absent(left_states, path)
+        let right = state_or_absent(right_states, path)
+        let kind = left.kind
+        if kind == "absent"
+            kind = right.kind
+        if kind == "absent" and entry != none
+            kind = entry.left.kind
+            if kind == "absent"
+                kind = entry.right.kind
+        append(rows, {path: path, label: classify(entry, left, right), kind: kind})
+    return rows
+
+# The record entries for after a successful one-way sync: the left
+# side as scanned, and the right side mirroring the left wherever
+# the left has the path, keeping its own state only for paths that
+# exist only on the right. Those one-sided entries are what stop a
+# file deleted on the left from looking new on the right next time.
+fun post_entries(left_states, right_states)
+    let seen = {}
+    for path in left_states
+        seen[path] = true
+    for path in right_states
+        seen[path] = true
+    let entries = []
+    for path in lists.sort(maps.keys_sorted(seen))
+        let left = state_or_absent(left_states, path)
+        let right = state_or_absent(right_states, path)
+        if left.kind != "absent"
+            right = left
+        append(entries, {path: path, left: left, right: right})
+    return entries
