@@ -49,6 +49,24 @@ not recursively expand all possible depth splits. Pattern matching observes
 relative path strings, not file identities; an ignored path can still be
 reachable through a separate non-ignored symlink spelling.
 
+## Regular-file permissions
+
+With the opt-in flag, Bridge gets regular-file size and ordinary mode bits
+from a no-follow metadata lookup and treats a mode-only difference as its own
+plan action. A copy or content update carries the source mode on the same
+action. Planning rejects a protected or occupied destination before preview
+or execution; a mode-only action does not rewrite the file.
+
+The Bridge-local C binding uses the pinned Relic ABI without changing Relic.
+On POSIX, descriptor-relative leaf and parent operations avoid symlink
+traversal during mode-aware listing, inspection, reads, writes, and mode
+updates. New files are created exclusively before applying their source mode.
+Existing files are checked as regular single-link inodes with no special bits
+before a content or mode write. The permission result is checked after
+application. Ordinary sync uses its original content-only functions. Other
+platforms report a capability skip; no metadata is inferred from a mask or
+from a filename.
+
 ## Comparing
 
 The paths from both trees are merged and sorted. For each path:

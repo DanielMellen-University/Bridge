@@ -127,12 +127,38 @@ preview stop before writing if a planned new destination path already
 resolves on disk, such as through case-insensitive lookup. See
 [Design](DESIGN.md#ignore-rules) for how the walk enforces this.
 
+## Sync ordinary file permissions
+
+Normal scan and sync compare/copy file contents, not permissions. Before the
+folder names, add `--permissions` to include regular-file permissions:
+
+```sh
+bridge scan --permissions LEFT RIGHT
+bridge sync --preview --permissions SOURCE DEST
+bridge sync --permissions SOURCE DEST
+```
+
+On supported POSIX platforms this compares and copies only the nine
+read/write/execute bits. A mode-only change leaves the bytes alone, and a
+new or updated file receives the source's ordinary mode. The preview
+shows whether bytes would be copied and the planned destination mode
+(e.g. `0750 -> 0640`) without writing or creating anything. Ignore rules
+work the same way and are applied before path inspection.
+
+Bridge does not copy directory permissions, ownership, ACLs, or special mode
+bits. To avoid touching another path, the permission-aware walk refuses
+symlinks that were not ignored; the plan also refuses to modify hard-linked
+or special-mode destinations. These checks do not make a sync transactional:
+a filesystem or permission failure during writes can still stop a sync.
+Windows and other unsupported builds explain the skip and keep operating
+in content-only mode.
+
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
 | 0 | the folders are the same, sync finished, or help or version was printed |
-| 1 | scan found differences, or sync/preview stopped on a conflict or an already occupied new destination path |
+| 1 | scan found differences, or sync/preview stopped on a conflict or unsafe destination |
 | 2 | wrong command or arguments |
 | 3 | a folder is missing or not a folder, a path could not be read, or sync could not write a file |
 
