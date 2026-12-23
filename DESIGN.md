@@ -56,6 +56,10 @@ The status is padded to 14 columns. Folders end in `/`, except a `type-changed` 
 | 2 | usage error |
 | 3 | bad root or unreadable path |
 
+## Preview
+
+`sync --preview SOURCE DEST` (or `--dry-run`) builds the same plan as sync and prints it with a preview summary, then stops before any write: a missing DEST is reported as a folder that would be created and is left missing. Conflicts appear in the plan as `conflict` lines and exit 1; unreadable paths exit 3 before the plan is printed, as in sync. Preview is the plan printed without applying it, which is the shape later two-way work reuses.
+
 ## One-way sync
 
 `sync SOURCE DEST` checks SOURCE the same way scan checks a root. DEST may be missing; if it exists it must be a folder and be listable. Both trees are scanned and compared, with SOURCE as the left side.
