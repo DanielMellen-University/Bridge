@@ -75,3 +75,8 @@ int bridge_undo_private(const char *root, int create) {
     (void)root; (void)create;
     return -1;
 }
+
+int bridge_undo_identity(const char *root, const char *relative, int folder, char out[BRIDGE_UNDO_ID_CAP]) {
+    (void)root; (void)relative; (void)folder; (void)out;
+    return -1;
+}

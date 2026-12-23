@@ -14,6 +14,7 @@
 #include "two_way_native.h"
 #include <inttypes.h>
 #include <dirent.h>
+#include <inttypes.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -168,6 +169,40 @@ static int same_file(const struct stat *prior, const struct stat *current) {
            prior->st_mode == current->st_mode && prior->st_size == current->st_size &&
            prior->st_uid == current->st_uid && prior->st_gid == current->st_gid &&
            same_times(prior, current);
+}
+
+int bridge_undo_identity(const char *root, const char *relative, int folder, char out[BRIDGE_UNDO_ID_CAP]) {
+    const char *leaf = NULL;
+    char *copy;
+    int dir, fd = -1, result = -1;
+    struct stat info, opened;
+    if (!root[0] || !bridge_atomic_relative(relative, 0) || !(copy = strdup(relative))) return -1;
+    dir = target_parent(root, copy, &leaf);
+    if (dir < 0) goto done;
+    fd = openat(dir, leaf, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | (folder ? O_DIRECTORY : O_NONBLOCK));
+    if (fd < 0 || fstat(fd, &opened) != 0 ||
+        fstatat(dir, leaf, &info, AT_SYMLINK_NOFOLLOW) != 0) goto done;
+    if (folder ? (!S_ISDIR(opened.st_mode) || !S_ISDIR(info.st_mode) ||
+                    opened.st_dev != info.st_dev || opened.st_ino != info.st_ino)
+               : (!plain_file(&opened) || !same_file(&opened, &info))) goto done;
+    int n = snprintf(out, BRIDGE_UNDO_ID_CAP, "%" PRIxMAX ":%" PRIxMAX,
+                     (uintmax_t)info.st_dev, (uintmax_t)info.st_ino);
+    if (!folder && n > 0 && n < BRIDGE_UNDO_ID_CAP) {
+#if defined(__APPLE__)
+        const struct timespec change = info.st_ctimespec;
+#else
+        const struct timespec change = info.st_ctim;
+#endif
+        const int suffix = snprintf(out + n, BRIDGE_UNDO_ID_CAP - (size_t)n, ":%" PRIxMAX ":%" PRIxMAX,
+                                    (uintmax_t)change.tv_sec, (uintmax_t)change.tv_nsec);
+        if (suffix <= 0 || suffix >= BRIDGE_UNDO_ID_CAP - n) goto done;
+    }
+    if (n > 0 && n < BRIDGE_UNDO_ID_CAP) result = 0;
+done:
+    if (fd >= 0) close(fd);
+    if (dir >= 0) close(dir);
+    free(copy);
+    return result;
 }
 
 static int protected_acl(int fd) {

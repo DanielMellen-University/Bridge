@@ -248,6 +248,33 @@ static int same_object(const BY_HANDLE_FILE_INFORMATION *a, const BY_HANDLE_FILE
            CompareFileTime(&a->ftLastWriteTime, &b->ftLastWriteTime) == 0;
 }
 
+int bridge_undo_identity(const char *root, const char *relative, int folder, char out[BRIDGE_UNDO_ID_CAP]) {
+    struct bridge_win_target target;
+    BY_HANDLE_FILE_INFORMATION info;
+    int result = -1;
+    if (prepare_target(root, relative, &target) != 0) return -1;
+    const DWORD flags = FILE_FLAG_OPEN_REPARSE_POINT | (folder ? FILE_FLAG_BACKUP_SEMANTICS : 0);
+    HANDLE file = CreateFileW(target.path, FILE_READ_ATTRIBUTES, FILE_SHARE_READ,
+                              NULL, OPEN_EXISTING, flags, NULL);
+    if (failed(file) || !GetFileInformationByHandle(file, &info) ||
+        (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) ||
+        (folder ? !(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) : !ordinary(file, &info))) goto done;
+    int n = snprintf(out, BRIDGE_UNDO_ID_CAP, "%lx:%lx:%lx", (unsigned long)info.dwVolumeSerialNumber,
+                     (unsigned long)info.nFileIndexHigh, (unsigned long)info.nFileIndexLow);
+    if (!folder && n > 0 && n < BRIDGE_UNDO_ID_CAP) {
+        FILE_BASIC_INFO basic;
+        if (!GetFileInformationByHandleEx(file, FileBasicInfo, &basic, sizeof basic)) goto done;
+        const int suffix = snprintf(out + n, BRIDGE_UNDO_ID_CAP - (size_t)n, ":%llx",
+                                    (unsigned long long)basic.ChangeTime.QuadPart);
+        if (suffix <= 0 || suffix >= BRIDGE_UNDO_ID_CAP - n) goto done;
+    }
+    if (n > 0 && n < BRIDGE_UNDO_ID_CAP) result = 0;
+done:
+    if (!failed(file)) CloseHandle(file);
+    drop_target(&target);
+    return result;
+}
+
 static PSECURITY_DESCRIPTOR security(HANDLE handle) {
     DWORD needed = 0;
     SECURITY_INFORMATION flags = OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;

@@ -34,5 +34,14 @@ int main(int argc, char **argv) {
     const int exact = n == 6 && !memcmp(stored, "before", 6);
     free(stored);
     if (!exact) return 7;
+    char earlier[BRIDGE_UNDO_ID_CAP], after[BRIDGE_UNDO_ID_CAP];
+    if (bridge_undo_identity(argv[1], BRIDGE_UNDO_LATEST, 0, earlier) ||
+        bridge_undo_identity(argv[1], BRIDGE_UNDO_DIR, 1, after) ||
+        bridge_undo_identity(argv[1], BRIDGE_UNDO_DIR, 0, after) == 0) return 8;
+    options.expected = "ready";
+    options.expected_length = 5;
+    if (bridge_atomic_write(argv[1], BRIDGE_UNDO_LATEST, "ready", 5, &options) != BRIDGE_WRITE_OK ||
+        bridge_undo_identity(argv[1], BRIDGE_UNDO_LATEST, 0, after) ||
+        !strcmp(earlier, after)) return 9;
     return 0;
 }
