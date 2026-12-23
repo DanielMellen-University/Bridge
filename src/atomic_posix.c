@@ -10,6 +10,7 @@
 #include "log_local.h"
 #include "conflict_vault.h"
 #include "trash_native.h"
+#include "undo_native.h"
 #include "two_way_native.h"
 #include <inttypes.h>
 #include <dirent.h>
@@ -615,8 +616,8 @@ int bridge_conflict_private(const char *root, int create) {
     return private_log_child(root, "conflicts", create);
 }
 
-int bridge_trash_private(const char *root, int create) {
-    int status = private_log_child(root, "trash", create);
+static int durable_log_child(const char *root, const char *leaf, int create) {
+    int status = private_log_child(root, leaf, create);
     if (status != 1 || !create) return status;
     /* Flush the ancestry as well as the archive files. Before source
      * retirement, a first-use vault must not exist only in memory. */
@@ -624,7 +625,7 @@ int bridge_trash_private(const char *root, int create) {
     if (selected < 0) return result;
     state = openat(selected, ".bridge", dir_flags);
     if (state >= 0) log = openat(state, "log", dir_flags);
-    if (log >= 0 && private_vault_directory(log)) vault = openat(log, "trash", dir_flags);
+    if (log >= 0 && private_vault_directory(log)) vault = openat(log, leaf, dir_flags);
     if (vault >= 0 && private_vault_directory(vault) &&
         fsync(vault) == 0 && fsync(log) == 0 && fsync(state) == 0 && fsync(selected) == 0)
         result = 1;
@@ -633,6 +634,14 @@ int bridge_trash_private(const char *root, int create) {
     if (state >= 0) close(state);
     close(selected);
     return result;
+}
+
+int bridge_trash_private(const char *root, int create) {
+    return durable_log_child(root, "trash", create);
+}
+
+int bridge_undo_private(const char *root, int create) {
+    return durable_log_child(root, "undo", create);
 }
 
 int bridge_log_find(const char *root, struct bridge_log_selection *view) {

@@ -10,6 +10,7 @@
 #include "log_local.h"
 #include "conflict_vault.h"
 #include "trash_native.h"
+#include "undo_native.h"
 #include "trash_recovery.h"
 #include "two_way_native.h"
 #include <stdio.h>
@@ -819,6 +820,10 @@ int bridge_conflict_private(const char *root, int create) {
 
 int bridge_trash_private(const char *root, int create) {
     return private_log_child(root, BRIDGE_TRASH_DIR, create);
+}
+
+int bridge_undo_private(const char *root, int create) {
+    return private_log_child(root, BRIDGE_UNDO_DIR, create);
 }
 
 int bridge_log_private(const char *root, int create) {
