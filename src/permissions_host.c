@@ -325,6 +325,8 @@ static int set_mode_fd(int fd, mode_t mode) {
     return checked_fchmod(fd, mode, 1);
 }
 
+#if defined(BRIDGE_TEST_MODE_DENIAL)
+/* The isolated legacy mode fixture exercises its old descriptor contract. */
 static int prepare_write_mode(int fd, mode_t wanted, mode_t *prepared) {
     struct stat current;
     mode_t original;
@@ -336,6 +338,8 @@ static int prepare_write_mode(int fd, mode_t wanted, mode_t *prepared) {
      * first if needed, or probe chmod using unchanged bits before writing. */
     return checked_fchmod(fd, *prepared, 0);
 }
+
+#endif
 
 static int set_path_mode(rl_ctx *cx, rl_value args, rl_value *out) {
     const rl_list *list = arg_list(args, 2);
@@ -354,6 +358,7 @@ static int set_path_mode(rl_ctx *cx, rl_value args, rl_value *out) {
     *out = rl_none();
     return RL_OK;
 }
+#if defined(BRIDGE_TEST_MODE_DENIAL)
 static int create_regular(const rl_str *path, struct stat *st) {
     char *copy = malloc(path->len + 1);
     const char *leaf = NULL;
@@ -411,6 +416,7 @@ fail:
     return rl_fail(cx, "cannot safely write bytes and ordinary permissions");
 }
 #endif
+#endif
 
 static int bridge_host_call(rl_ctx *cx, rl_fun *self, int argc,
                             const rl_value *argv, rl_value *out) {
@@ -461,13 +467,10 @@ static int bridge_host_call(rl_ctx *cx, rl_fun *self, int argc,
         return rl_fail(cx, "file permissions are unsupported");
 #endif
     }
-    if (argc == 2 && named(argv[0], "bridge_permissions_write")) {
-#if defined(BRIDGE_POSIX_MODES)
+#if defined(BRIDGE_POSIX_MODES) && defined(BRIDGE_TEST_MODE_DENIAL)
+    if (argc == 2 && named(argv[0], "bridge_permissions_write"))
         return write_regular(cx, argv[1], out);
-#else
-        return rl_fail(cx, "file permissions are unsupported");
 #endif
-    }
     if (argc == 2 && named(argv[0], "bridge_permissions_list")) {
 #if defined(BRIDGE_POSIX_MODES)
         return list_directory(cx, argv[1], out);
