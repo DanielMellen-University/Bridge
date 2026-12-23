@@ -13,7 +13,7 @@ use std/files
 
 let VERSION = "0.1.0"
 
-let USAGE = "usage: bridge scan [--permissions] [--ignore PATTERN] [--ignore-file FILE] LEFT RIGHT\n       bridge sync [--preview] [--ignore PATTERN] [--ignore-file FILE] SOURCE DEST\n       bridge --help\n       bridge --version"
+let USAGE = "usage: bridge scan [--permissions] [--ignore PATTERN] [--ignore-file FILE] LEFT RIGHT\n       bridge sync [--preview] [--permissions] [--ignore PATTERN] [--ignore-file FILE] SOURCE DEST\n       bridge --help\n       bridge --version"
 
 fun usage()
     print("bridge {VERSION}: keep two folders the same")
@@ -51,7 +51,7 @@ fun command_options(rest, command)
             append(passthrough, option)
             i = i + 1
             next
-        if option == "--permissions" and command == "scan"
+        if option == "--permissions"
             wants_modes = true
             i = i + 1
             next
@@ -120,34 +120,48 @@ fun run_sync(rest)
     let preview = args.preview
     let source = args.source
     let dest = args.dest
-    let problem = scan.root_problem(source, "source")
+    let with_modes = permission_mode(options.wants_modes)
+    let problem = scan.root_problem(source, "source", with_modes)
     if problem != ""
         eprint("bridge: " + problem)
         os.exit(3)
-    if files.exists(dest) and not files.is_dir(dest)
-        eprint("bridge: dest path '{dest}' is not a folder")
-        os.exit(3)
-    let dest_missing = not files.exists(dest)
-    let s = scan.scan_filtered(source, options.rules)
+    let dest_missing = false
+    if with_modes
+        let kind = none
+        try
+            kind = permissions.kind(dest)
+        catch e
+            eprint("bridge: cannot inspect dest path '{dest}' without following links")
+            os.exit(3)
+        if kind != "dir" and kind != "missing"
+            eprint("bridge: dest path '{dest}' is not a real folder")
+            os.exit(3)
+        dest_missing = kind == "missing"
+    else
+        if files.exists(dest) and not files.is_dir(dest)
+            eprint("bridge: dest path '{dest}' is not a folder")
+            os.exit(3)
+        dest_missing = not files.exists(dest)
+    let s = scan.scan_filtered(source, options.rules, with_modes)
     let d = {entries: {}, errors: []}
     if not dest_missing
-        problem = scan.root_problem(dest, "dest")
+        problem = scan.root_problem(dest, "dest", with_modes)
         if problem != ""
             eprint("bridge: " + problem)
             os.exit(3)
-        d = scan.scan_filtered(dest, options.rules)
+        d = scan.scan_filtered(dest, options.rules, with_modes)
     let errors = []
     for p in s.errors
         append(errors, "source: " + p)
     for p in d.errors
         append(errors, "dest: " + p)
-    let rows = compare.compare(source, dest, s, d, errors)
+    let rows = compare.compare(source, dest, s, d, errors, with_modes)
     if len(errors) > 0
         for p in lists.sort(errors)
             eprint("bridge: cannot read {p}")
         eprint("bridge: sync stopped because some paths could not be read")
         os.exit(3)
-    let actions = plan.plan(rows, s, d)
+    let actions = plan.plan(rows, s, d, with_modes)
     let bad = plan.conflicts(actions)
     if preview and len(bad) > 0
         for line in report.plan_lines(actions)
@@ -159,7 +173,14 @@ fun run_sync(rest)
             eprint("bridge: conflict at {a.path}: a file on one side and a folder on the other")
         eprint("bridge: sync stopped and copied nothing")
         os.exit(1)
-    if len(options.rules) > 0 and not dest_missing
+    if with_modes
+        let blocked = apply.permission_conflicts(dest, actions)
+        if len(blocked) > 0
+            for item in blocked
+                eprint("bridge: permission conflict at {item.path}: {item.reason}")
+            eprint("bridge: sync stopped and copied nothing")
+            os.exit(1)
+    else if len(options.rules) > 0 and not dest_missing
         let occupied = apply.occupied_new_paths(dest, actions)
         if len(occupied) > 0
             for p in occupied
@@ -167,7 +188,7 @@ fun run_sync(rest)
             eprint("bridge: sync stopped and copied nothing")
             os.exit(1)
     let unreadable = []
-    apply.readable(source, actions, unreadable)
+    apply.readable(source, actions, unreadable, with_modes)
     if len(unreadable) > 0
         for p in unreadable
             eprint("bridge: cannot read source: {p}")
@@ -182,12 +203,15 @@ fun run_sync(rest)
         return
     if dest_missing
         try
-            files.make_dir(dest)
+            if with_modes
+                permissions.mkdir(dest)
+            else
+                files.make_dir(dest)
         catch e
             eprint("bridge: cannot create dest folder '{dest}'")
             os.exit(3)
     let failures = []
-    apply.apply(source, dest, actions, failures)
+    apply.apply(source, dest, actions, failures, with_modes)
     for line in report.plan_lines(actions)
         print(line)
     print(report.plan_summary(actions))
