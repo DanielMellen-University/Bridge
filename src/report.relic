@@ -51,19 +51,28 @@ fun plan_lines(actions)
         append(out, pad(a.kind) + a.shown)
     return out
 
+# Count actions by kind. Kinds that never occur count as 0 through get.
+fun action_counts(actions)
+    let c = {}
+    for a in actions
+        if a.kind in c
+            c[a.kind] = c[a.kind] + 1
+        else
+            c[a.kind] = 1
+    return c
+
+fun count_of(c, kind)
+    if kind in c
+        return c[kind]
+    return 0
+
 # Summary of a sync: how many files were copied and updated and how many
 # folders were created.
 fun plan_summary(actions)
-    let copied = 0
-    let updated = 0
-    let made = 0
-    for a in actions
-        if a.kind == "copy"
-            copied = copied + 1
-        else if a.kind == "update"
-            updated = updated + 1
-        else if a.kind == "mkdir"
-            made = made + 1
+    let c = action_counts(actions)
+    let copied = count_of(c, "copy")
+    let updated = count_of(c, "update")
+    let made = count_of(c, "mkdir")
     if copied + updated + made == 0
         return "nothing to copy"
     let folders = "folders"
