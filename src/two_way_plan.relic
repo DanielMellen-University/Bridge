@@ -1,4 +1,5 @@
 # A path-level three-way merge. The baseline is the last state that
+use std/maps
 # both roots verified. Default to conflict; never pick a side by time.
 fun absent() = {kind: "absent"}
 fun directory() = {kind: "dir"}
@@ -25,3 +26,28 @@ fun decision(base, left, right)
     if same(base, right) and left.kind != "absent"
         return "to-right"
     return "conflict"
+
+fun at(states, path)
+    if path in states
+        return states[path]
+    return absent()
+
+# Include paths absent from both live trees so convergence can forget
+# an already-completed deletion. Sorted paths put parents before files.
+fun actions(baseline, left, right)
+    let seen = {}
+    for path in baseline
+        seen[path] = true
+    for path in left
+        seen[path] = true
+    for path in right
+        seen[path] = true
+    let out = []
+    for path in maps.keys_sorted(seen)
+        let before = at(baseline, path)
+        let l = at(left, path)
+        let r = at(right, path)
+        let kind = decision(before, l, r)
+        if kind != "keep"
+            append(out, {path: path, kind: kind, left: l, right: r})
+    return out

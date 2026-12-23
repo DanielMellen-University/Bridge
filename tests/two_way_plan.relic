@@ -29,3 +29,13 @@ expect("deletion from right", two_way_plan.decision(a, a, missing), "remove-left
 expect("delete versus edit left", two_way_plan.decision(a, b, missing), "conflict")
 expect("delete versus edit right", two_way_plan.decision(a, missing, b), "conflict")
 expect("missing everywhere", two_way_plan.decision(missing, missing, missing), "keep")
+
+let actions = two_way_plan.actions({"gone": a, "obsolete": b},
+                                   {"z": a, "folder/a": b, "folder": dir},
+                                   {"z": b, "gone": a})
+expect("skip deletion already completed", len(actions), 4)
+expect("parent before child", actions[0].path, "folder")
+expect("child follows parent", actions[1].path, "folder/a")
+expect("record-only path is classified", actions[2].kind, "remove-right")
+expect("multiple new versions are conflict", actions[3].kind, "conflict")
+expect("carry planned destination state", actions[2].right.digest, "aaa")
