@@ -246,3 +246,35 @@ authenticated audit, concurrent writer protocol, or undo mechanism.
 - A scan result is a map from relative path to kind and size. Sync adds a fingerprint per file for the last-sync record and reuses the walk and comparison.
 - Two-way sync will extend the plan with more actions (move to trash, keep both). Preview prints the plan, and sync applies it.
 - Conflict copies will be named after the path with the side added, for example `notes.txt.left` and `notes.txt.right`.
+
+## Explicit bidirectional sync
+
+Two-way preview and apply share one three-way planner. It compares each
+root's live ordinary file against the last successfully converged state.
+The private two-way baseline is versioned, includes filesystem identities
+for the ordered pair, holds paths and content digests rather than payloads,
+and is separate from the one-way location and format. A mismatch, damaged
+record, or missing digest provider does not fall back to a potentially
+destructive interpretation of old state.
+
+For a file or directory that differs, the baseline decides direction only
+when exactly one side still matches it. A type mismatch, two different
+first versions, or a deletion against an edit stops the whole plan.
+Ignored and stage entries are excluded, but remain visible to removal
+preflight so a directory containing one cannot be removed. New parents
+are applied before their children; removals reverse this order.
+Deletion is never recursive. The POSIX implementation temporarily renames
+the selected object into a private sibling staging directory, revalidates
+its identity and expected bytes, and restores it exclusively if it cannot
+finish. Windows marks only the opened, checked object for deletion.
+An incomplete operation must not replace the last-success record.
+
+Application rechecks the ordered root pair, unmodified source and target
+snapshots, and final convergence. Existing atomic file writes protect
+publication from partial data and reject a changed prior file. The final
+record is an expected-prior atomic write. Per-file publication is not a
+whole-tree transaction and does not promise isolation from concurrent
+writers. Log records describe only verified completed actions and
+controlled failures, not paths moved immediately before an abrupt exit.
+The private state contains paths and hashes, not file payloads. Deletions
+require an explicit flag, and trash/undo intentionally remain separate.
