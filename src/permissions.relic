@@ -1,0 +1,2 @@
+# Bridge-local mode primitives. Unsupported platforms never apply modes.
+fun supported() = host_call("bridge_permissions_supported", [])

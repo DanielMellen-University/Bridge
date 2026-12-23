@@ -29,3 +29,24 @@ relic_add_program(bridge_ignore_rules tests/ignore_rules.relic
 
 add_test(NAME bridge_ignore_rules
   COMMAND ${CMAKE_COMMAND} -E env RELIC_LEAK_CHECK=1 $<TARGET_FILE:bridge_ignore_rules>)
+
+# Redirect lookup only in the two selected generated Bridge programs.
+# The Relic dependency itself retains all its original symbols.
+function(bridge_use_permission_host target)
+  target_sources(${target} PRIVATE src/permissions_host.c)
+  target_compile_definitions(${target} PRIVATE rl_builtin=bridge_builtin)
+  if(UNIX)
+    target_compile_definitions(${target} PRIVATE BRIDGE_POSIX_MODES=1)
+  endif()
+endfunction()
+
+relic_add_program(bridge_permissions_native tests/permissions_native.relic
+  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/permissions.relic")
+bridge_use_permission_host(bridge_permissions_native)
+set(bridge_permissions_platform unsupported)
+if(UNIX)
+  set(bridge_permissions_platform posix)
+endif()
+add_test(NAME bridge_permissions_native
+  COMMAND ${CMAKE_COMMAND} -E env RELIC_LEAK_CHECK=1
+    $<TARGET_FILE:bridge_permissions_native> ${bridge_permissions_platform})

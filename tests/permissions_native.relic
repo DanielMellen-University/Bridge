@@ -1,0 +1,8 @@
+use ../src/permissions
+use std/os
+
+let platform = os.args()[0]
+if permissions.supported() != (platform == "posix")
+    fail("native permission capability disagrees with build platform")
+if host_call("host_floor", [1.5]) != 1
+    fail("Bridge's native extension must delegate ordinary host operations")
