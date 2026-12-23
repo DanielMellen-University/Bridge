@@ -458,13 +458,16 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
     size_t at = 0;
     if (!root[0] || !bridge_atomic_relative(relative, 0) || opts->mode < -1 || opts->mode > 0777) return -1;
     const int conflict = opts->owner_private == BRIDGE_CONFLICT_PRIVATE_WRITE;
+    const int trash = opts->owner_private == BRIDGE_TRASH_PRIVATE_WRITE;
     if (conflict && (!opts->fresh || opts->expected || opts->mode != 0600 ||
                      !bridge_conflict_path_ok(relative))) return BRIDGE_WRITE_ERROR;
+    if (trash && (!opts->fresh || opts->expected || opts->mode != 0600 ||
+                  bridge_trash_path_kind(relative) == BRIDGE_TRASH_INVALID)) return BRIDGE_WRITE_ERROR;
     copy = strdup(relative);
     if (!copy) return -1;
     parent = target_parent(root, copy, &leaf);
     if (parent < 0) goto free_copy;
-    if (conflict && !private_vault_directory(parent)) {
+    if ((conflict || trash) && !private_vault_directory(parent)) {
         result = BRIDGE_WRITE_METADATA;
         goto close_parent;
     }

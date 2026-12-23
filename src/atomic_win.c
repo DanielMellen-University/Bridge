@@ -576,7 +576,10 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
     size_t at = 0;
     if (opts->owner_private && !opts->fresh && !opts->expected) return BRIDGE_WRITE_METADATA;
     const int conflict = opts->owner_private == BRIDGE_CONFLICT_PRIVATE_WRITE;
+    const int trash = opts->owner_private == BRIDGE_TRASH_PRIVATE_WRITE;
     if (conflict && (!opts->fresh || opts->expected || !bridge_conflict_path_ok(relative)))
+        return BRIDGE_WRITE_ERROR;
+    if (trash && (!opts->fresh || opts->expected || bridge_trash_path_kind(relative) == BRIDGE_TRASH_INVALID))
         return BRIDGE_WRITE_ERROR;
     if (opts->mode != -1 || prepare_target(root, relative, &target) != 0) return -1;
     if (!opts->fresh) {
@@ -597,7 +600,7 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
         if (attrs != INVALID_FILE_ATTRIBUTES || reason != ERROR_FILE_NOT_FOUND) goto done;
     }
     if (!private_policy(&policy, 0, opts->owner_private)) goto done;
-    if (conflict) {
+    if (conflict || trash) {
         /* prepare_target keeps this ordinary parent opened without
          * delete sharing. Check its protected ACL before staging. */
         HANDLE vault = CreateFileW(target.parent, FILE_READ_ATTRIBUTES | READ_CONTROL,
