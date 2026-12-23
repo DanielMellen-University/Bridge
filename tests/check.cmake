@@ -348,4 +348,11 @@ expect(ignore_before_end_options 0 "no differences\n" "" scan --ignore f.txt -- 
 expect(ignore_option_missing 2 "" "bridge: --ignore needs a pattern for scan\n${usage}" scan --ignore)
 expect(ignore_file_option_missing 2 "" "bridge: --ignore-file needs a file path for sync\n${usage}" sync --ignore-file -- -ds -dd)
 
+# Exclusion happens before probing the child. Broken symlinks are
+# skipped without a stat/read failure just like an ignored file.
+if(NOT WIN32)
+  expect(ignore_broken_link_scan 0 "no differences\n" "" scan --ignore broken empty_a broken_b)
+  expect(ignore_broken_link_sync 0 "nothing to copy\n" "" sync --ignore broken bl_s bl_d)
+endif()
+
 message(STATUS "bridge checks passed: ${checks}")
