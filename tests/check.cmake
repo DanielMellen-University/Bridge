@@ -543,4 +543,23 @@ if(UNIX)
   expect_text(permission_combo_ignore_untouched permission_combo_d/excluded.txt "keep ignored destination")
 endif()
 
+# Linked and multiply-named fixtures may not route a permissions sync
+# through another name, or let a preview claim an unsafe plan would run.
+if(UNIX)
+  put(permission_unsafe_s/early.txt "ordinary")
+  put(permission_unsafe_s/shared.txt "replacement")
+  put(permission_unsafe_d/alias-original.txt "protected bytes")
+  file(CREATE_LINK "${TMP}/permission_unsafe_d/alias-original.txt" "${TMP}/permission_unsafe_d/shared.txt")
+  set(permission_unsafe_error "bridge: permission conflict at shared.txt: destination has hard links or special bits\nbridge: sync stopped and copied nothing\n")
+  expect(permission_hardlink_preview 1 "" "${permission_unsafe_error}" sync --permissions --preview permission_unsafe_s permission_unsafe_d)
+  expect(permission_hardlink_sync 1 "" "${permission_unsafe_error}" sync --permissions permission_unsafe_s permission_unsafe_d)
+  expect_missing(permission_hardlink_all_or_nothing permission_unsafe_d/early.txt)
+  expect_text(permission_hardlink_no_overwrite permission_unsafe_d/alias-original.txt "protected bytes")
+  file(CREATE_LINK ../permission_unsafe_d "${TMP}/permission_unsafe_s/link" SYMBOLIC)
+  expect(permission_source_link_refused 3 "" "bridge: cannot read source: link\nbridge: sync stopped because some paths could not be read\n" sync --permissions permission_unsafe_s permission_never_created)
+  expect_missing(permission_source_link_no_write permission_never_created)
+  file(CREATE_LINK permission_unsafe_d "${TMP}/permission_dest_link" SYMBOLIC)
+  expect(permission_dest_link_refused 3 "" "bridge: dest path 'permission_dest_link' is not a real folder\n" sync --permissions --ignore link permission_unsafe_s permission_dest_link)
+endif()
+
 message(STATUS "bridge checks passed: ${checks}")
