@@ -293,7 +293,7 @@ endif()
 if(WIN32 OR (BRIDGE_POSIX_MODES_AVAILABLE AND TARGET OpenSSL::Crypto))
   add_test(NAME bridge_conflict_cli
     COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge>
-    -DTMP=${CMAKE_CURRENT_BINARY_DIR}/conflict-cli
+    -DTMP=${CMAKE_CURRENT_BINARY_DIR}/conflict-cli -DSRC=${CMAKE_CURRENT_SOURCE_DIR}
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/conflict_cli.cmake)
 endif()
 
