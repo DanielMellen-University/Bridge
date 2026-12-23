@@ -113,3 +113,18 @@ file(SHA256 "${edit_r}/.bridge/log/two-way-last-sync.txt" after_delete_conflicts
 if(NOT before_delete_conflicts STREQUAL after_delete_conflicts)
   message(FATAL_ERROR "preserving a survivor changed the deletion-history baseline")
 endif()
+
+# A later collision must be preflighted before any other missing copy
+# is written, even when that missing copy appears first in plan order.
+file(REMOVE "${left_copies}")
+file(WRITE "${right_copies}" "different existing private bytes")
+run(3 sync --two-way --keep-conflicts "${l}" "${r}")
+has("${last_err}" "existing conflict copy differs")
+missing("${left_copies}")
+bytes("${right_copies}" "different existing private bytes")
+bytes("${l}/shared" "edited on left")
+bytes("${r}/shared" "edited on right")
+file(SHA256 "${record}" after_collision)
+if(NOT after_collision STREQUAL original_state)
+  message(FATAL_ERROR "an archive collision changed the last-success state")
+endif()
