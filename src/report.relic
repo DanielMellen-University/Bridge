@@ -79,3 +79,24 @@ fun plan_summary(actions)
     if made == 1
         folders = "folder"
     return "synced: {copied} copied, {updated} updated, {made} {folders} created"
+
+# Summary of a preview: what a sync would do, making clear that nothing
+# was changed.
+fun preview_summary(actions)
+    let c = action_counts(actions)
+    let copied = count_of(c, "copy")
+    let updated = count_of(c, "update")
+    let made = count_of(c, "mkdir")
+    if copied + updated + made == 0
+        return "preview: nothing to copy (nothing changed)"
+    let folders = "folders"
+    if made == 1
+        folders = "folder"
+    return "preview: {copied} to copy, {updated} to update, {made} {folders} to create (nothing changed)"
+
+# Summary line for a preview stopped by conflicts.
+fun preview_conflict_summary(n)
+    let word = "conflicts"
+    if n == 1
+        word = "conflict"
+    return "preview: stopped by {n} {word} (nothing changed)"
