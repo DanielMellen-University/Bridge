@@ -13,3 +13,7 @@ fun set_mode(path, value) = host_call("bridge_permissions_set", [path, value])
 # The permission-aware compare and copy paths read bytes through no-follow
 # file descriptors rather than reopening a checked path with a plain read.
 fun read(path) = host_call("bridge_permissions_read", [path])
+
+# New files use an exclusive create; updates verify a regular descriptor
+# before truncating. Byte writes and mode changes use that same file.
+fun write(path, bytes, value, fresh) = host_call("bridge_permissions_write", [path, bytes, value, fresh])

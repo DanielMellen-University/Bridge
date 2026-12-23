@@ -60,3 +60,18 @@ if permissions.supported()
         blocked = true
     if not blocked
         fail("descriptor read followed a linked directory")
+    let created = base + "/new-file"
+    let bytes = "binary" + chr(0) + "file"
+    permissions.write(created, bytes, 488, true)  # 0750
+    if permissions.mode(created) != 488 or permissions.read(created) != bytes
+        fail("exclusive copy must keep bytes and all ordinary permission bits")
+    let refused_create = false
+    try
+        permissions.write(created, "should not overwrite", 384, true)
+    catch e
+        refused_create = true
+    if not refused_create or permissions.read(created) != bytes
+        fail("create-only permission write overwrote an occupied target")
+    permissions.write(created, "short", 416, false)
+    if permissions.read(created) != "short" or permissions.mode(created) != 416
+        fail("permission-aware replacement must truncate and apply the new mode")

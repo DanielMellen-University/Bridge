@@ -199,7 +199,7 @@ static int set_mode_fd(int fd, const struct stat *st, mode_t mode) {
     struct stat after;
     /* Never set special bits and never silently remove them from a
      * preexisting regular file. */
-    if (st->st_mode & 07000) return -1;
+    if ((st->st_mode & 07000) || st->st_nlink != 1) return -1;
     if ((st->st_mode & 0777) == mode) return 0;
     if (fchmod(fd, mode) != 0 || fstat(fd, &after) != 0) return -1;
     return (after.st_mode & 0777) == mode ? 0 : -1;
@@ -221,6 +221,56 @@ static int set_path_mode(rl_ctx *cx, rl_value args, rl_value *out) {
     if (result != 0) return rl_fail(cx, "cannot apply and verify ordinary file permissions");
     *out = rl_none();
     return RL_OK;
+}
+static int create_regular(const rl_str *path, struct stat *st) {
+    char *copy = malloc(path->len + 1);
+    const char *leaf = NULL;
+    int parent, fd = -1;
+    if (!copy) return -1;
+    memcpy(copy, path->data, path->len + 1);
+    parent = parent_at(copy, &leaf);
+    if (parent >= 0) {
+        fd = openat(parent, leaf, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+        close(parent);
+    }
+    free(copy);
+    if (fd >= 0 && (fstat(fd, st) != 0 || !S_ISREG(st->st_mode))) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+static int write_regular(rl_ctx *cx, rl_value args, rl_value *out) {
+    const rl_list *list = arg_list(args, 4);
+    const rl_str *path, *bytes;
+    struct stat st;
+    size_t used = 0;
+    int fd, fresh;
+    if (!list || list->items[1].k != RL_STR || !ordinary_mode(list->items[2]) || list->items[3].k != RL_BOOL)
+        return rl_fail(cx, "Bridge file write expects path, bytes, ordinary mode, and create flag");
+    path = path_value(cx, list->items[0]);
+    if (!path) return RL_ERR;
+    bytes = (const rl_str *)list->items[1].u.o;
+    fresh = list->items[3].u.b;
+    fd = fresh ? create_regular(path, &st) : open_regular(path, O_WRONLY, &st);
+    if (fd < 0) return rl_fail(cx, "cannot open destination safely for a permission-aware copy");
+    if ((st.st_mode & 07000) || st.st_nlink != 1) goto fail;
+    if (!fresh && ftruncate(fd, 0) != 0) goto fail;
+    while (used < bytes->len) {
+        size_t remaining = bytes->len - used;
+        ssize_t wrote = write(fd, bytes->data + used, remaining > 65536 ? 65536 : remaining);
+        if (wrote < 0 && errno == EINTR) continue;
+        if (wrote <= 0) goto fail;
+        used += (size_t)wrote;
+    }
+    if (set_mode_fd(fd, &st, (mode_t)list->items[2].u.i) != 0) goto fail;
+    if (close(fd) != 0) return rl_fail(cx, "cannot finish permission-aware file copy");
+    *out = rl_none();
+    return RL_OK;
+fail:
+    close(fd);
+    return rl_fail(cx, "cannot safely write bytes and ordinary permissions");
 }
 #endif
 
@@ -263,6 +313,13 @@ static int bridge_host_call(rl_ctx *cx, rl_fun *self, int argc,
     if (argc == 2 && named(argv[0], "bridge_permissions_read")) {
 #if defined(BRIDGE_POSIX_MODES)
         return read_regular(cx, argv[1], out);
+#else
+        return rl_fail(cx, "file permissions are unsupported");
+#endif
+    }
+    if (argc == 2 && named(argv[0], "bridge_permissions_write")) {
+#if defined(BRIDGE_POSIX_MODES)
+        return write_regular(cx, argv[1], out);
 #else
         return rl_fail(cx, "file permissions are unsupported");
 #endif
