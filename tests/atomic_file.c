@@ -4,6 +4,9 @@
 #if !defined(_WIN32)
 #include <sys/stat.h>
 #include <unistd.h>
+#if defined(__linux__)
+#include <sys/xattr.h>
+#endif
 #endif
 
 #define CHECK(test) do { if (!(test)) { fprintf(stderr, "atomic file: %s\n", #test); return 1; } } while (0)
@@ -60,6 +63,15 @@ int main(int argc, char **argv) {
     CHECK(bridge_atomic_mkdir(argv[1], "path-link/unwanted") != 0);
     CHECK(bridge_atomic_write(argv[1], "path-link/f.txt", "blocked", 7, &update) != 0);
     CHECK(has_bytes(path, "new mode", 8));
+#if defined(__linux__)
+    const char attribute[] = "old metadata";
+    char stored[sizeof attribute];
+    CHECK(setxattr(path, "user.bridge_review", attribute, sizeof attribute, 0) == 0);
+    CHECK(bridge_atomic_write(argv[1], "child/f.txt", "revised", 7, &update) == 0);
+    CHECK(has_bytes(path, "revised", 7));
+    CHECK(getxattr(path, "user.bridge_review", stored, sizeof stored) == sizeof attribute);
+    CHECK(memcmp(stored, attribute, sizeof attribute) == 0);
+#endif
 #endif
     return 0;
 }
