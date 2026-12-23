@@ -206,3 +206,11 @@ relic_add_program(bridge_two_way_plan tests/two_way_plan.relic
   DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/two_way_plan.relic")
 add_test(NAME bridge_two_way_plan
   COMMAND ${CMAKE_COMMAND} -E env RELIC_LEAK_CHECK=1 $<TARGET_FILE:bridge_two_way_plan>)
+
+relic_add_program(bridge_two_way_record tests/two_way_record.relic
+  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/two_way_record.relic"
+          "${CMAKE_CURRENT_SOURCE_DIR}/src/two_way_plan.relic"
+          "${CMAKE_CURRENT_SOURCE_DIR}/src/record.relic"
+          "${CMAKE_CURRENT_SOURCE_DIR}/src/scan.relic")
+add_test(NAME bridge_two_way_record
+  COMMAND ${CMAKE_COMMAND} -E env RELIC_LEAK_CHECK=1 $<TARGET_FILE:bridge_two_way_record>)
