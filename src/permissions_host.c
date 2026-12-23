@@ -31,7 +31,6 @@ int bridge_tw_host_size(rl_ctx *cx, rl_value args, rl_value *out);
 int bridge_tw_host_digest(rl_ctx *cx, rl_value args, rl_value *out);
 int bridge_tw_host_read(rl_ctx *cx, rl_value args, rl_value *out);
 int bridge_tw_host_list(rl_ctx *cx, rl_value args, rl_value *out);
-int bridge_tw_host_remove(rl_ctx *cx, rl_value args, rl_value *out);
 int bridge_tw_host_prepare(rl_ctx *cx, rl_value args, rl_value *out);
 
 int bridge_tw_host_conflict_vault(rl_ctx *cx, rl_value args, rl_value *out);
@@ -455,8 +454,6 @@ static int bridge_host_call(rl_ctx *cx, rl_fun *self, int argc,
         return bridge_tw_host_read(cx, argv[1], out);
     if (argc == 2 && named(argv[0], "bridge_tw_list"))
         return bridge_tw_host_list(cx, argv[1], out);
-    if (argc == 2 && named(argv[0], "bridge_tw_remove"))
-        return bridge_tw_host_remove(cx, argv[1], out);
     if (argc == 2 && named(argv[0], "bridge_tw_prepare"))
         return bridge_tw_host_prepare(cx, argv[1], out);
     if (argc == 2 && named(argv[0], "bridge_log_escape"))
