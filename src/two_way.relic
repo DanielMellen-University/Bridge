@@ -184,7 +184,7 @@ fun apply_action(left, right, pair, a)
         two_way_verify.path(source, a.path, from)
         two_way_trash.retire(destination, a.path, before, recovery)
         print("trashed " + two_way_record.show_path(a.path) + " -> " + recovery.receipt)
-        return
+        return recovery
     if from.kind == "dir"
         atomic.mkdir(destination, a.path)
         return
@@ -224,7 +224,9 @@ fun apply_proposal(left, right, rules, proposal, save_undo)
             two_way_verify.pair(left, right, proposal.pair)
             if tx != none
                 undo_record.verify_forward(tx, i)
-            apply_action(left, right, proposal.pair, a)
+            let recovery = apply_action(left, right, proposal.pair, a)
+            if tx != none and two_way_plan.candidate_deletion(a)
+                undo_record.note_trash(tx, i, recovery)
             append(completed, {kind: a.kind, path: a.path})
             i = i + 1
         catch e

@@ -10,6 +10,9 @@ use two_way_io
 use two_way_plan
 use two_way_record
 use two_way_verify
+use two_way_trash
+use trash_receipt
+use std/strings
 
 fun inspect(root, path)
     let kind = two_way_verify.live_kind(root, path)
@@ -53,7 +56,7 @@ fun one_way_specs(actions)
             incoming = {kind: "dir"}
         else if action.kind != "copy"
             fail("this one-way action cannot be recorded for undo")
-        append(specs, {side: "right", path: action.path, before: before, incoming: incoming})
+        append(specs, {side: "right", path: action.path, before: before, incoming: incoming, trash: "-"})
     return specs
 
 fun two_way_specs(actions)
@@ -68,7 +71,7 @@ fun two_way_specs(actions)
             incoming = action.right
         else if action.kind != "to-right" and action.kind != "remove-right"
             fail("this two-way action cannot be recorded for undo")
-        append(specs, {side: side, path: action.path, before: before, incoming: incoming})
+        append(specs, {side: side, path: action.path, before: before, incoming: incoming, trash: "-"})
     return specs
 
 fun check_pointer(tx)
@@ -102,7 +105,7 @@ fun begin(left, right, mode, baseline_before, specs)
             preimage_size = preimage_size + before.size
             if preimage_size > 268435456
                 fail("planned undo preimages exceed the 256 MiB capture limit; no sync changes applied")
-        append(entries, {side: spec.side, path: spec.path, before: before, incoming: incoming})
+        append(entries, {side: spec.side, path: spec.path, before: before, incoming: incoming, trash: "-"})
     if undo_io.status(right, true) != "private"
         fail("cannot prepare a protected undo vault")
     let stamp = host_call("bridge_log_stamp", [])
@@ -144,6 +147,26 @@ fun one_way_apply(tx, i)
     if status != "ok"
         fail("recorded one-way publication returned " + status)
 
+fun verify_trash(root, path, image, receipt)
+    let canonical = undo_manifest.trash_path_field(receipt)
+    let stem = slice(canonical, len(trash_receipt.DIRECTORY) + 1, len(canonical) - 5)
+    let names = trash_receipt.names(stem + ".entry")
+    if two_way_io.trash_vault(root) != "private" or two_way_io.read(root, names.receipt, true) != two_way_trash.describe(path, image)
+        fail("recorded trash receipt changed or is unsafe")
+    if image.kind == "file"
+        let bytes = two_way_io.read(root, names.payload, true)
+        if not two_way_plan.same(image, two_way_plan.regular(two_way_io.size(bytes), two_way_io.digest(bytes)))
+            fail("recorded trash payload no longer matches the deleted file")
+        return bytes
+    return none
+
+fun note_trash(tx, i, recovery)
+    let entry = tx.entries[i]
+    if entry.incoming.kind != "absent" or recovery == none
+        fail("recorded deletion did not produce its protected trash receipt")
+    verify_trash(roots_root(tx.left, tx.right, entry.side), entry.path, entry.before, recovery.receipt)
+    entry.trash = recovery.receipt
+
 fun finish(tx, baseline_after)
     check_pointer(tx)
     if baseline_after == none or undo_store.baseline(tx.right, tx.mode) != baseline_after
@@ -154,7 +177,7 @@ fun finish(tx, baseline_after)
         let after = inspect(target, entry.path).image
         if not two_way_plan.same(entry.incoming, after)
             fail("recorded sync postimage differs from the selected plan: " + two_way_record.show_path(entry.path))
-        append(rows, {side: entry.side, path: entry.path, before: entry.before, after: after})
+        append(rows, {side: entry.side, path: entry.path, before: entry.before, after: after, trash: entry.trash})
     if len(rows) == 0 and tx.prior == baseline_after
         undo_store.transition(tx.right, tx.pending, "inactive", tx.attempt)
         return

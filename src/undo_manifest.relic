@@ -6,16 +6,29 @@ use two_way_record
 use undo_images
 use undo_head
 use undo_plan
+use trash_receipt
 
 let HEADER = "bridge-undo-manifest 1"
 
 fun baseline_digest(value) = value == "-" or two_way_record.valid_digest(value)
 
+fun trash_path_field(value)
+    let prefix = trash_receipt.DIRECTORY + "/"
+    if not strings.starts_with(value, prefix) or not strings.ends_with(value, ".path")
+        fail("undo manifest contains an invalid trash receipt path")
+    let tag = slice(value, len(prefix), len(value) - 5)
+    if trash_receipt.names(tag + ".entry").receipt != value
+        fail("undo manifest contains a noncanonical trash receipt path")
+    return value
+
 fun encode(tx)
     let lines = [HEADER, "attempt " + tx.attempt, "mode " + tx.mode, "left " + tx.pair.left, "right " + tx.pair.right,
                  "baseline-before " + tx.baseline_before, "baseline-after " + tx.baseline_after]
     for entry in tx.rows
-        append(lines, entry.side + "\t" + undo_images.state_field(entry.before) + "\t" + undo_images.state_field(entry.after) + "\t" + record.escape_path(entry.path))
+        let trash = "-"
+        if "trash" in entry and entry.trash != "-"
+            trash = trash_path_field(entry.trash)
+        append(lines, entry.side + "\t" + undo_images.state_field(entry.before) + "\t" + undo_images.state_field(entry.after) + "\t" + record.escape_path(entry.path) + "\t" + trash)
     return strings.join(lines, "\n") + "\n"
 
 fun field(line, prefix)
@@ -39,7 +52,7 @@ fun decode(text)
     let i = 7
     while i < len(lines) - 1
         let items = strings.split(lines[i], "\t")
-        if len(items) != 4 or (items[0] != "right" and (items[0] != "left" or mode == "one-way"))
+        if len(items) != 5 or (items[0] != "right" and (items[0] != "left" or mode == "one-way"))
             fail("invalid side in undo manifest")
         let path = record.unescape_path(items[3])
         if path.problem != "" or not two_way_record.valid_path(path.path)
@@ -52,7 +65,14 @@ fun decode(text)
         let now = undo_images.parse_field(items[2])
         if undo_plan.inverse(was, now) == "unsupported"
             fail("undo manifest contains an unsupported transition")
-        append(rows, {side: items[0], path: path.path, before: was, after: now})
+        let trash = items[4]
+        if now.kind == "absent"
+            if mode != "two-way" or trash == "-"
+                fail("deleted paths require their verified two-way trash receipt")
+            trash = trash_path_field(trash)
+        else if trash != "-"
+            fail("only deleted paths may reference a trash receipt")
+        append(rows, {side: items[0], path: path.path, before: was, after: now, trash: trash})
         i = i + 1
     let tx = {attempt: attempt, mode: mode, pair: pair, baseline_before: before, baseline_after: after, rows: rows}
     if encode(tx) != text
