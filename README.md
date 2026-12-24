@@ -318,6 +318,19 @@ bridge scan -- -left -right
 - Every file is read whole to compare it, and sync reads every file on both sides to fingerprint it for the last-sync record.
 - A top-level `.bridge` folder in either folder is reserved for Bridge state and is skipped.
 
+On Linux and Windows, the release verification uses native builds. On
+other platforms, do not infer support for private state, atomic replacement
+or permissions from a successful compile; filesystem capabilities also
+matter. In particular, two-way sync requires an available system/provider
+digest and refuses if it cannot validate its baseline.
+
+One-way and two-way state have different purposes:
+`.bridge/last-sync.txt` is the one-way comparison record;
+`.bridge/log/two-way-last-sync.txt` binds two-way sync to the original
+ordered pair. The private log, conflict copies, trash and undo records
+may contain sensitive names or saved bytes. Do not put those directories
+in shared release files or casually clear them while a sync is active.
+
 ## More
 
 - [DESIGN.md](DESIGN.md) describes the scan, one-way sync and the planned design.
