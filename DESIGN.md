@@ -2,7 +2,7 @@
 
 ## Goal
 
-Bridge keeps two folders the same. It copies changes one way by default and records each sync. Explicit two-way mode can preserve conflicts and move recorded deletions into private trash. The operation journal describes confirmed changes; automatic undo is separate. This note starts with scan and one-way sync before describing their optional extensions.
+Bridge keeps two folders the same. It copies changes one way by default and records each sync. Explicit two-way mode can preserve conflicts and move recorded deletions into private trash. A sync recorded with `--record-undo` can be reversed by `undo` while both folders still match its verified result. The operation journal describes confirmed changes. This note starts with scan and one-way sync before describing their optional extensions.
 
 ## Layout
 
@@ -277,7 +277,7 @@ whole-tree transaction and does not promise isolation from concurrent
 writers. Log records describe only verified completed actions and
 controlled failures, not paths moved immediately before an abrupt exit.
 The private state contains paths and hashes, not file payloads. Deletions
-require an explicit flag and an independent protected recovery entry; undo intentionally remains separate.
+require an explicit flag and an independent protected recovery entry; undo is a separate explicit command over a sync recorded for it, described below.
 
 ### Preservation-only archive
 
@@ -327,5 +327,37 @@ Windows checks while the original object is guarded and before marking it
 for deletion. Failed archive publication does not remove the original. If
 live processing is interrupted after a complete archive but before
 retirement, retry publishes a fresh distinct entry. Partial private attempts
-are retained. There is no automatic undo, purge, or promise that a
-multi-file sync is a transaction.
+are retained. There is no purge, and no promise that a multi-file sync is
+a transaction.
+
+## Undo of a recorded sync
+
+Undo is opt-in at sync time, never reconstructed after the fact. A sync run
+with `--record-undo` (one-way, or two-way with or without `--delete`) first
+captures the exact preimage of every path it will overwrite or delete, plus
+the previous last-sync record, into the right folder's private
+`.bridge/log/undo/` vault. Each image binds content digest, size and native
+identity separately, and the manifest binds the ordered root pair, the mode,
+both baseline digests, and the verified trash receipt of any recorded
+deletion. The latest-history pointer moves through pending to ready only
+after the sync, its baseline and its journal entry are verified; an
+interrupted recording leaves pending history that blocks further recorded
+work instead of falling back to an older operation. A later unrecorded sync
+marks the pointer inactive, so only the last sync is ever undoable, and only
+when it was recorded.
+
+`undo [--preview] SOURCE DEST` revalidates the pointer seal, pair, current
+baseline, every postimage and peer path, created-directory contents, trash
+capacity and protected preimages before writing anything. Preview stops
+there. Apply claims the generation, reverses rows in reverse order,
+restoring overwritten bytes, recreating deleted paths from their verified
+trash receipts, and retiring sync-created files and folders into private
+trash rather than discarding them. It then verifies every restored image,
+restores the previous last-sync record byte for byte (retiring it when the
+recorded sync was the first), appends an undo journal entry, and marks the
+history used. Any changed path, damaged recovery data or incomplete history
+refuses the undo before application; a failure during application leaves
+the history incomplete with no automatic retry. Recovery copies are
+retained. Recording is content-only and bounded (4096 actions, 256 MiB of
+preimages, 1 GiB of retired created content), and neither recording nor
+undo is a whole-tree transaction or a power-loss guarantee.
