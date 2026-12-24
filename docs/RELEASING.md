@@ -50,3 +50,32 @@ binary, including the two-way, conflict, and undo checks. A failed capability
 or synthetic invocation blocks that binary from the release. The Linux
 binary may depend on system libcrypto and libc; record the runtime
 dependencies you actually observed and do not label it a static build.
+
+## Archive and smoke the Linux binary
+
+Run from the source checkout after the verified Linux build:
+
+```sh
+out=$(mktemp -d "${TMPDIR:-/tmp}/bridge-release.XXXXXXXX")
+name=bridge_1.0.0_linux_amd64
+stage="$out/$name"
+mkdir "$stage" "$stage/docs"
+cp build-release/bridge "$stage/"
+cp README.md LICENSE CHANGELOG.md DESIGN.md BACKLOG.md "$stage/"
+cp docs/EXAMPLES.md docs/RELEASING.md "$stage/docs/"
+(
+    cd "$out"
+    cmake -E tar cf "$name.zip" --format=zip "$name"
+    sha256sum "$name.zip" > "$name.zip.sha256"
+    sha256sum -c "$name.zip.sha256"
+    mkdir extracted
+    cd extracted
+    cmake -E tar xf "../$name.zip"
+    test "$(./"$name"/bridge --version)" = 'bridge 1.0.0'
+)
+printf 'Staged Linux archive and checksum: %s\n' "$out"
+```
+
+Keep the existing `bridge` executable bit when staging and extracting.
+The archive root is named after the target. It deliberately excludes source
+histories, build caches, fixture trees, and all `.bridge` metadata.
