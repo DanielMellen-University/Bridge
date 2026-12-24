@@ -369,3 +369,10 @@ if(BRIDGE_POSIX_MODES_AVAILABLE OR WIN32)
     -DTMP=${CMAKE_CURRENT_BINARY_DIR}/undo-vault-native
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/undo_vault_native.cmake)
 endif()
+
+if(WIN32 OR (BRIDGE_POSIX_MODES_AVAILABLE AND TARGET OpenSSL::Crypto))
+  add_test(NAME bridge_undo_cli
+    COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:bridge>
+    -DTMP=${CMAKE_CURRENT_BINARY_DIR}/undo-cli
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/undo_cli.cmake)
+endif()

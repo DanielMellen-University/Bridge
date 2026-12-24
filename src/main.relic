@@ -11,13 +11,15 @@ use record
 use completion
 use journal
 use two_way
+use undo_record
+use undo_store
 use std/lists
 use std/strings
 use std/files
 
 let VERSION = "0.1.0"
 
-let USAGE = "usage: bridge scan [--permissions] [--ignore PATTERN] [--ignore-file FILE] LEFT RIGHT\n       bridge sync [--preview] [--two-way [--delete | --keep-conflicts]] [--permissions] [--ignore PATTERN] [--ignore-file FILE] SOURCE DEST\n       bridge log [--limit COUNT] DEST\n       bridge --help\n       bridge --version"
+let USAGE = "usage: bridge scan [--permissions] [--ignore PATTERN] [--ignore-file FILE] LEFT RIGHT\n       bridge sync [--preview] [--record-undo] [--two-way [--delete | --keep-conflicts]] [--permissions] [--ignore PATTERN] [--ignore-file FILE] SOURCE DEST\n       bridge log [--limit COUNT] DEST\n       bridge --help\n       bridge --version"
 
 fun usage()
     print("bridge {VERSION}: keep two folders the same")
@@ -27,6 +29,7 @@ fun usage()
     print("commands:")
     print("  scan LEFT RIGHT   list the paths that differ between LEFT and RIGHT")
     print("  sync SOURCE DEST  copy new and changed files from SOURCE to DEST")
+    print("  sync --record-undo SOURCE DEST  retain protected recovery for this sync")
     print("  sync --two-way LEFT RIGHT  sync both ways; add --delete to move recorded deletions to private trash")
     print("  sync --two-way --keep-conflicts LEFT RIGHT  preserve conflicts without applying sync changes")
     print("  sync --preview SOURCE DEST")
@@ -56,7 +59,7 @@ fun command_options(rest, command)
     let passthrough = []
     while i < len(rest)
         let option = rest[i]
-        if command == "sync" and (option == "--preview" or option == "--dry-run" or option == "--two-way" or option == "--delete" or option == "--keep-conflicts")
+        if command == "sync" and (option == "--preview" or option == "--dry-run" or option == "--two-way" or option == "--delete" or option == "--keep-conflicts" or option == "--record-undo")
             append(passthrough, option)
             i = i + 1
             next
@@ -111,6 +114,7 @@ fun sync_args(rest)
     let two_way_requested = false
     let delete_requested = false
     let keep_conflicts = false
+    let record_undo = false
     let folders = []
     let no_options = false
     for word in rest
@@ -124,6 +128,8 @@ fun sync_args(rest)
             delete_requested = true
         else if not no_options and word == "--keep-conflicts"
             keep_conflicts = true
+        else if not no_options and word == "--record-undo"
+            record_undo = true
         else if not no_options and strings.starts_with(word, "-") and word != "-"
             usage_error("unknown option '{word}' for sync (use -- before a folder name starting with '-')")
         else
@@ -136,7 +142,9 @@ fun sync_args(rest)
         usage_error("--keep-conflicts requires --two-way")
     if keep_conflicts and delete_requested
         usage_error("--keep-conflicts cannot be combined with --delete")
-    return {preview: preview, two_way: two_way_requested, delete: delete_requested, keep_conflicts: keep_conflicts, source: scan.clean_root(folders[0]), dest: scan.clean_root(folders[1])}
+    if record_undo and keep_conflicts
+        usage_error("--record-undo requires ordinary sync application, not --keep-conflicts")
+    return {preview: preview, two_way: two_way_requested, delete: delete_requested, keep_conflicts: keep_conflicts, record_undo: record_undo, source: scan.clean_root(folders[0]), dest: scan.clean_root(folders[1])}
 
 
 # A missing record is a first sync: say so plainly, because without a
@@ -153,7 +161,11 @@ fun log_failed_attempt(source, dest, with_modes, outcome, completed)
 fun run_sync(rest)
     let options = command_options(rest, "sync")
     let args = sync_args(options.rest)
+    if args.record_undo and options.wants_modes
+        usage_error("--record-undo supports content-only sync, not --permissions")
     if args.two_way
+        if args.record_undo
+            usage_error("two-way undo recording is not available in this checkpoint")
         if options.wants_modes
             usage_error("--permissions is not supported with --two-way")
         let result = two_way.run(args.source, args.dest, options.rules, args.preview, args.delete, args.keep_conflicts)
@@ -266,6 +278,22 @@ fun run_sync(rest)
             print(line)
         print(report.preview_summary(actions))
         return
+    let undo_tx = none
+    if args.record_undo and dest_missing
+        eprint("bridge: --record-undo requires an existing destination folder")
+        os.exit(3)
+    if not dest_missing
+        try
+            if args.record_undo
+                let prior = none
+                if last.status == "ok"
+                    prior = last.text
+                undo_tx = undo_record.begin(source, dest, "one-way", prior, undo_record.one_way_specs(actions))
+            else
+                undo_store.invalidate(dest)
+        catch e
+            eprint("bridge: " + e.message)
+            os.exit(3)
     let completed = []
     if dest_missing
         try
@@ -278,7 +306,19 @@ fun run_sync(rest)
             eprint("bridge: cannot create dest folder '{dest}'")
             os.exit(3)
     let failures = []
-    apply.apply(source, dest, actions, failures, with_modes, completed)
+    if undo_tx == none
+        apply.apply(source, dest, actions, failures, with_modes, completed)
+    else
+        let i = 0
+        for a in actions
+            try
+                undo_record.one_way_apply(undo_tx, i)
+                append(completed, {kind: a.kind, path: a.path})
+            catch e
+                append(failures, a.shown)
+                eprint("bridge: recorded sync stopped: " + e.message)
+                break
+            i = i + 1
     if with_modes and len(failures) > 0
         for p in failures
             eprint("bridge: cannot safely apply bytes or permissions at dest: {p}")
@@ -286,6 +326,7 @@ fun run_sync(rest)
         log_failed_attempt(source, dest, with_modes, "incomplete", completed)
         os.exit(3)
     let record_status = {problem: "", uncertain: false}
+    let after_record = none
     if len(failures) == 0
         let text = record.encode(record.post_entries(source_states, dest_states))
         if len(actions) > 0
@@ -296,6 +337,7 @@ fun run_sync(rest)
                 log_failed_attempt(source, dest, with_modes, "verify-error", completed)
                 os.exit(3)
             text = verified.text
+        after_record = text
         if text != last.text
             record_status = record.store(dest, text, with_modes, last.status == "missing")
     print_first_sync_note(last)
@@ -325,6 +367,12 @@ fun run_sync(rest)
     if log_problem != ""
         eprint("bridge: sync finished, but its operation log could not be confirmed: " + log_problem)
         os.exit(3)
+    if undo_tx != none
+        try
+            undo_record.finish(undo_tx, after_record)
+        catch e
+            eprint("bridge: sync finished, but undo history is incomplete: " + e.message)
+            os.exit(3)
 
 fun run_log(rest)
     let args = rest
