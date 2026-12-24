@@ -62,6 +62,37 @@ fun expected_children(rows)
             expected[parent][parts.name] = true
     return expected
 
+fun validate_topology_and_capacity(left, right, rows)
+    let by_path = {}
+    let i = 0
+    for row in rows
+        by_path[row.side + "/" + row.path] = {row: row, index: i}
+        i = i + 1
+    let trash_size = 0
+    let checked_vaults = {}
+    i = 0
+    for row in rows
+        let parts = parent_and_name(row.path)
+        let parent_key = row.side + "/" + parts.parent
+        if parent_key in by_path
+            let parent = by_path[parent_key]
+            if row.after.kind == "absent"
+                if parent.row.before.kind != "dir" or parent.row.after.kind != "absent" or parent.index <= i
+                    fail("undo manifest deletes a parent out of order")
+            else if parent.row.before.kind != "absent" or parent.row.after.kind != "dir" or parent.index >= i or row.before.kind != "absent"
+                fail("undo manifest creates a parent out of order")
+        if row.before.kind == "absent"
+            if row.side not in checked_vaults
+                let root = undo_record.roots_root(left, right, row.side)
+                if two_way_io.trash_vault(root) == "unsafe"
+                    fail("undo needs a safe private trash vault on the " + row.side)
+                checked_vaults[row.side] = true
+            if row.after.kind == "file"
+                trash_size = trash_size + row.after.size
+                if trash_size > 1073741824
+                    fail("new content exceeds the 1 GiB undo recovery limit")
+        i = i + 1
+
 fun verify_directory(root, row, children)
     let key = row.side + "/" + row.path
     let names = {}
@@ -96,6 +127,7 @@ fun prepare(left, right)
     two_way_verify.pair(left, right, manifest.pair)
     let after = expected_record(right, manifest)
     let before = prior_record(right, manifest)
+    validate_topology_and_capacity(left, right, manifest.rows)
     let children = expected_children(manifest.rows)
     let index = 0
     for row in manifest.rows
