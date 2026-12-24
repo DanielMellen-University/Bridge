@@ -1,0 +1,198 @@
+# Record exact recoverable preimages only for the explicit selected
+# sync. The pointer stays pending until all writes and normal logging finish.
+use atomic
+use undo_io
+use undo_images
+use undo_manifest
+use undo_plan
+use undo_store
+use two_way_io
+use two_way_plan
+use two_way_record
+use two_way_verify
+use two_way_trash
+use trash_receipt
+use std/strings
+
+fun inspect(root, path)
+    let kind = two_way_verify.live_kind(root, path)
+    if kind == "missing"
+        return {image: undo_images.absent(), bytes: none}
+    if kind != "file" and kind != "dir"
+        fail("unsafe undo path: " + two_way_record.show_path(path))
+    let id = undo_io.identity(root, path, kind == "dir")
+    if kind == "dir"
+        return {image: undo_images.dir(id), bytes: none}
+    let bytes = two_way_io.read(root, path)
+    if undo_io.identity(root, path, false) != id
+        fail("undo path changed while its bytes were read: " + two_way_record.show_path(path))
+    return {image: undo_images.file(two_way_io.size(bytes), two_way_io.digest(bytes), id), bytes: bytes}
+
+fun roots_root(left, right, side)
+    if side == "left"
+        return left
+    return right
+
+fun other_root(left, right, side)
+    if side == "left"
+        return right
+    return left
+
+fun content_match(wanted, actual)
+    if wanted.kind != actual.kind
+        return false
+    if wanted.kind == "file" and "digest" in wanted
+        return two_way_plan.same(wanted, actual)
+    return true
+
+fun one_way_specs(actions)
+    let specs = []
+    for action in actions
+        let before = {kind: "absent"}
+        let incoming = {kind: "file"}
+        if action.kind == "update"
+            before = {kind: "file"}
+        else if action.kind == "mkdir"
+            incoming = {kind: "dir"}
+        else if action.kind != "copy"
+            fail("this one-way action cannot be recorded for undo")
+        append(specs, {side: "right", path: action.path, before: before, incoming: incoming, trash: "-"})
+    return specs
+
+fun two_way_specs(actions)
+    let specs = []
+    for action in actions
+        let side = "right"
+        let before = action.right
+        let incoming = action.left
+        if action.kind == "to-left" or action.kind == "remove-left"
+            side = "left"
+            before = action.left
+            incoming = action.right
+        else if action.kind != "to-right" and action.kind != "remove-right"
+            fail("this two-way action cannot be recorded for undo")
+        append(specs, {side: side, path: action.path, before: before, incoming: incoming, trash: "-"})
+    return specs
+
+fun check_pointer(tx)
+    two_way_verify.pair(tx.left, tx.right, tx.pair)
+    if undo_store.read_head(tx.right).text != tx.pending
+        fail("another operation changed the undo history pointer")
+
+fun begin(left, right, mode, baseline_before, specs)
+    let pair = two_way_io.pair(left, right)
+    let previous = undo_store.read_head(right)
+    if previous.pointer != none and previous.pointer.state == "pending"
+        fail("an incomplete undo-recorded operation is present; inspect the private recovery history")
+    if undo_store.baseline(right, mode) != baseline_before
+        fail("last-sync metadata changed before recording undo")
+    if len(specs) > 4096
+        fail("too many actions to record for undo")
+    let entries = []
+    let preimage_size = 0
+    for spec in specs
+        if not two_way_record.valid_path(spec.path)
+            fail("cannot record an unsafe undo path")
+        let target = roots_root(left, right, spec.side)
+        let source = other_root(left, right, spec.side)
+        let before = inspect(target, spec.path).image
+        let incoming = inspect(source, spec.path).image
+        if not content_match(spec.before, before) or not content_match(spec.incoming, incoming)
+            fail("sync inputs changed before undo recording: " + two_way_record.show_path(spec.path))
+        if undo_plan.inverse(before, incoming) == "unsupported"
+            fail("the planned transition cannot be recorded for undo")
+        if before.kind == "file"
+            preimage_size = preimage_size + before.size
+            if preimage_size > 268435456
+                fail("planned undo preimages exceed the 256 MiB capture limit; no sync changes applied")
+        append(entries, {side: spec.side, path: spec.path, before: before, incoming: incoming, trash: "-"})
+    if undo_io.status(right, true) != "private"
+        fail("cannot prepare a protected undo vault")
+    let stamp = host_call("bridge_log_stamp", [])
+    let tx = {left: left, right: right, mode: mode, pair: pair, attempt: stamp.entry,
+              entries: entries, prior: baseline_before, pending: ""}
+    undo_store.claim(right, previous)
+    tx.pending = undo_store.transition(right, previous.text, "pending", tx.attempt)
+    if baseline_before != none
+        undo_store.immutable(right, undo_store.artifact(tx.attempt, ".before-record"), baseline_before)
+    let i = 0
+    for entry in tx.entries
+        check_pointer(tx)
+        if entry.before.kind == "file"
+            let target = roots_root(left, right, entry.side)
+            let live = inspect(target, entry.path)
+            if not undo_images.matches(entry.before, live.image)
+                fail("input changed before its protected preimage was written")
+            undo_store.immutable(right, undo_store.preimage(tx.attempt, i), live.bytes)
+        i = i + 1
+    return tx
+
+fun verify_forward(tx, i)
+    check_pointer(tx)
+    let entry = tx.entries[i]
+    let target = roots_root(tx.left, tx.right, entry.side)
+    let source = other_root(tx.left, tx.right, entry.side)
+    let before = inspect(target, entry.path)
+    let incoming = inspect(source, entry.path)
+    if not undo_images.matches(entry.before, before.image) or not undo_images.matches(entry.incoming, incoming.image)
+        fail("a recorded sync input changed before application: " + two_way_record.show_path(entry.path))
+    return {before: before.bytes, incoming: incoming.bytes}
+
+fun one_way_apply(tx, i)
+    let bytes = verify_forward(tx, i)
+    let entry = tx.entries[i]
+    if entry.incoming.kind == "dir"
+        atomic.mkdir(tx.right, entry.path)
+        return
+    let status = two_way_io.write(tx.right, entry.path, bytes.incoming, bytes.before)
+    if status != "ok"
+        fail("recorded one-way publication returned " + status)
+
+fun verify_trash(root, path, image, receipt)
+    let canonical = undo_manifest.trash_path_field(receipt)
+    let stem = slice(canonical, len(trash_receipt.DIRECTORY) + 1, len(canonical) - 5)
+    let names = trash_receipt.names(stem + ".entry")
+    if two_way_io.trash_vault(root) != "private" or two_way_io.read(root, names.receipt, true) != two_way_trash.describe(path, image)
+        fail("recorded trash receipt changed or is unsafe")
+    if image.kind == "file"
+        let bytes = two_way_io.read(root, names.payload, true)
+        if not two_way_plan.same(image, two_way_plan.regular(two_way_io.size(bytes), two_way_io.digest(bytes)))
+            fail("recorded trash payload no longer matches the deleted file")
+        return bytes
+    return none
+
+fun note_trash(tx, i, recovery)
+    let entry = tx.entries[i]
+    if entry.incoming.kind != "absent" or recovery == none
+        fail("recorded deletion did not produce its protected trash receipt")
+    verify_trash(roots_root(tx.left, tx.right, entry.side), entry.path, entry.before, recovery.receipt)
+    entry.trash = recovery.receipt
+
+fun finish(tx, baseline_after)
+    check_pointer(tx)
+    if baseline_after == none or undo_store.baseline(tx.right, tx.mode) != baseline_after
+        fail("last-sync metadata changed before undo history completion")
+    let rows = []
+    for entry in tx.entries
+        let target = roots_root(tx.left, tx.right, entry.side)
+        let after = inspect(target, entry.path).image
+        let source = other_root(tx.left, tx.right, entry.side)
+        let peer = inspect(source, entry.path).image
+        if not undo_images.matches(entry.incoming, peer)
+            fail("recorded sync peer changed before verification: " + two_way_record.show_path(entry.path))
+        if not two_way_plan.same(entry.incoming, after)
+            fail("recorded sync postimage differs from the selected plan: " + two_way_record.show_path(entry.path))
+        append(rows, {side: entry.side, path: entry.path, before: entry.before, after: after, trash: entry.trash, peer: peer})
+    if len(rows) == 0 and tx.prior == baseline_after
+        undo_store.transition(tx.right, tx.pending, "inactive", tx.attempt)
+        return
+    undo_store.immutable(tx.right, undo_store.artifact(tx.attempt, ".after-record"), baseline_after)
+    let manifest = undo_manifest.encode({attempt: tx.attempt, mode: tx.mode, pair: tx.pair,
+        baseline_before: undo_store.digest_or_absent(tx.prior), baseline_after: two_way_io.digest(baseline_after), rows: rows})
+    if two_way_io.size(manifest) > 16777216
+        fail("undo manifest exceeds the 16 MiB limit")
+    undo_store.immutable(tx.right, undo_store.artifact(tx.attempt, ".manifest"), manifest)
+    check_pointer(tx)
+    if undo_store.baseline(tx.right, tx.mode) != baseline_after
+        fail("last-sync metadata changed before the undo pointer was committed")
+    undo_store.transition(tx.right, tx.pending, "ready", tx.attempt, two_way_io.digest(manifest))

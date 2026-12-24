@@ -12,6 +12,8 @@ use two_way_state
 use two_way_verify
 use two_way_conflict
 use two_way_conflict_store
+use undo_record
+use undo_store
 use two_way_trash
 
 fun inspect(root, rules)
@@ -182,7 +184,7 @@ fun apply_action(left, right, pair, a)
         two_way_verify.path(source, a.path, from)
         two_way_trash.retire(destination, a.path, before, recovery)
         print("trashed " + two_way_record.show_path(a.path) + " -> " + recovery.receipt)
-        return
+        return recovery
     if from.kind == "dir"
         atomic.mkdir(destination, a.path)
         return
@@ -206,15 +208,28 @@ fun check_journal_budget(left, right, actions)
         if bound > 262144
             fail("two-way plan metadata exceeds the bounded operation journal; nothing was changed")
 
-fun apply_proposal(left, right, rules, proposal)
+fun apply_proposal(left, right, rules, proposal, save_undo)
     check_journal_budget(left, right, proposal.actions)
+    let ordered = two_way_plan.ordered(proposal.actions)
+    let tx = none
+    let undo_hold = none
+    if save_undo
+        tx = undo_record.begin(left, right, "two-way", proposal.baseline.text, undo_record.two_way_specs(ordered))
+    else
+        undo_hold = undo_store.invalidate(right)
     two_way_io.prepare(right)
     let completed = []
-    for a in two_way_plan.ordered(proposal.actions)
+    let i = 0
+    for a in ordered
         try
             two_way_verify.pair(left, right, proposal.pair)
-            apply_action(left, right, proposal.pair, a)
+            if tx != none
+                undo_record.verify_forward(tx, i)
+            let recovery = apply_action(left, right, proposal.pair, a)
+            if tx != none and two_way_plan.candidate_deletion(a)
+                undo_record.note_trash(tx, i, recovery)
             append(completed, {kind: a.kind, path: a.path})
+            i = i + 1
         catch e
             log_result(left, right, "incomplete", completed)
             fail("after " + str(len(completed)) + " completed changes, could not apply " + two_way_record.show_path(a.path) + ": " + e.message + "; previous baseline kept")
@@ -240,6 +255,10 @@ fun apply_proposal(left, right, rules, proposal)
     let issue = journal.append_entry(left, right, false, "complete", completed, true)
     if issue != ""
         fail("verified sync completed, but the private journal could not be confirmed: " + issue)
+    if tx != none
+        undo_record.finish(tx, text)
+    else
+        undo_store.finish_unrecorded(right, undo_hold)
     print(str(len(completed)) + " two-way changes completed and verified")
     return 0
 
@@ -322,7 +341,7 @@ fun preserve_conflicts(left, right, proposal, preview)
     print("conflicts remain; no sync changes applied and last-success record unchanged")
     return 1
 
-fun run(left, right, rules, preview, allow_delete, keep_conflicts = false)
+fun run(left, right, rules, preview, allow_delete, keep_conflicts = false, save_undo = false)
     try
         let proposal = prepare(left, right, rules)
         show(proposal, keep_conflicts)
@@ -344,7 +363,7 @@ fun run(left, right, rules, preview, allow_delete, keep_conflicts = false)
         if preview
             print("preview: " + str(len(proposal.actions)) + " two-way changes; nothing was written")
             return 0
-        return apply_proposal(left, right, rules, proposal)
+        return apply_proposal(left, right, rules, proposal, save_undo)
     catch e
         eprint("bridge: two-way sync stopped: " + e.message)
         return 3

@@ -1,0 +1,34 @@
+# One private pointer governs eligibility. Pending, inactive and used
+# markers never fall back to an earlier completed operation.
+use std/strings
+use two_way_record
+
+let DIRECTORY = ".bridge/log/undo"
+let HEAD = DIRECTORY + "/latest"
+let HEADER = "bridge-undo-head 1"
+
+fun valid_stamp(name)
+    if len(name) != 49 or not strings.ends_with(name, ".entry")
+        return false
+    let i = 0
+    while i < 43
+        if not strings.contains("0123456789abcdefTZ.-", name[i])
+            return false
+        i = i + 1
+    return true
+
+fun encode(state, attempt, seal)
+    if not valid_stamp(attempt)
+        fail("invalid undo attempt identifier")
+    if state == "ready"
+        if not two_way_record.valid_digest(seal)
+            fail("completed undo history requires a manifest seal")
+    else if (state != "pending" and state != "used" and state != "inactive") or seal != "-"
+        fail("invalid undo history state")
+    return HEADER + "\n" + state + "\n" + attempt + "\n" + seal + "\n"
+
+fun decode(text)
+    let lines = strings.split(text, "\n")
+    if len(lines) != 5 or lines[0] != HEADER or lines[4] != "" or text != encode(lines[1], lines[2], lines[3])
+        fail("invalid undo history pointer")
+    return {state: lines[1], attempt: lines[2], seal: lines[3]}

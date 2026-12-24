@@ -10,9 +10,11 @@
 #include "log_local.h"
 #include "conflict_vault.h"
 #include "trash_native.h"
+#include "undo_native.h"
 #include "two_way_native.h"
 #include <inttypes.h>
 #include <dirent.h>
+#include <inttypes.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -167,6 +169,40 @@ static int same_file(const struct stat *prior, const struct stat *current) {
            prior->st_mode == current->st_mode && prior->st_size == current->st_size &&
            prior->st_uid == current->st_uid && prior->st_gid == current->st_gid &&
            same_times(prior, current);
+}
+
+int bridge_undo_identity(const char *root, const char *relative, int folder, char out[BRIDGE_UNDO_ID_CAP]) {
+    const char *leaf = NULL;
+    char *copy;
+    int dir, fd = -1, result = -1;
+    struct stat info, opened;
+    if (!root[0] || !bridge_atomic_relative(relative, 0) || !(copy = strdup(relative))) return -1;
+    dir = target_parent(root, copy, &leaf);
+    if (dir < 0) goto done;
+    fd = openat(dir, leaf, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | (folder ? O_DIRECTORY : O_NONBLOCK));
+    if (fd < 0 || fstat(fd, &opened) != 0 ||
+        fstatat(dir, leaf, &info, AT_SYMLINK_NOFOLLOW) != 0) goto done;
+    if (folder ? (!S_ISDIR(opened.st_mode) || !S_ISDIR(info.st_mode) ||
+                    opened.st_dev != info.st_dev || opened.st_ino != info.st_ino)
+               : (!plain_file(&opened) || !same_file(&opened, &info))) goto done;
+    int n = snprintf(out, BRIDGE_UNDO_ID_CAP, "%" PRIxMAX ":%" PRIxMAX,
+                     (uintmax_t)info.st_dev, (uintmax_t)info.st_ino);
+    if (!folder && n > 0 && n < BRIDGE_UNDO_ID_CAP) {
+#if defined(__APPLE__)
+        const struct timespec change = info.st_ctimespec;
+#else
+        const struct timespec change = info.st_ctim;
+#endif
+        const int suffix = snprintf(out + n, BRIDGE_UNDO_ID_CAP - (size_t)n, ":%" PRIxMAX ":%" PRIxMAX,
+                                    (uintmax_t)change.tv_sec, (uintmax_t)change.tv_nsec);
+        if (suffix <= 0 || suffix >= BRIDGE_UNDO_ID_CAP - n) goto done;
+    }
+    if (n > 0 && n < BRIDGE_UNDO_ID_CAP) result = 0;
+done:
+    if (fd >= 0) close(fd);
+    if (dir >= 0) close(dir);
+    free(copy);
+    return result;
 }
 
 static int protected_acl(int fd) {
@@ -471,6 +507,12 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
     if (!root[0] || !bridge_atomic_relative(relative, 0) || opts->mode < -1 || opts->mode > 0777) return -1;
     const int conflict = opts->owner_private == BRIDGE_CONFLICT_PRIVATE_WRITE;
     const int trash = opts->owner_private == BRIDGE_TRASH_PRIVATE_WRITE;
+    const int undo = opts->owner_private == BRIDGE_UNDO_PRIVATE_WRITE;
+    if (undo) {
+        const int target_kind = bridge_undo_path_kind(relative);
+        if (opts->mode != 0600 || !target_kind || (!opts->fresh && (target_kind != BRIDGE_UNDO_POINTER || !opts->expected)))
+            return BRIDGE_WRITE_ERROR;
+    }
     if (conflict && (!opts->fresh || opts->expected || opts->mode != 0600 ||
                      !bridge_conflict_path_ok(relative))) return BRIDGE_WRITE_ERROR;
     if (trash && (!opts->fresh || opts->expected || opts->mode != 0600 ||
@@ -479,7 +521,7 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
     if (!copy) return -1;
     parent = target_parent(root, copy, &leaf);
     if (parent < 0) goto free_copy;
-    if ((conflict || trash) && !private_vault_directory(parent)) {
+    if ((conflict || trash || undo) && !private_vault_directory(parent)) {
         result = BRIDGE_WRITE_METADATA;
         goto close_parent;
     }
@@ -615,8 +657,8 @@ int bridge_conflict_private(const char *root, int create) {
     return private_log_child(root, "conflicts", create);
 }
 
-int bridge_trash_private(const char *root, int create) {
-    int status = private_log_child(root, "trash", create);
+static int durable_log_child(const char *root, const char *leaf, int create) {
+    int status = private_log_child(root, leaf, create);
     if (status != 1 || !create) return status;
     /* Flush the ancestry as well as the archive files. Before source
      * retirement, a first-use vault must not exist only in memory. */
@@ -624,7 +666,7 @@ int bridge_trash_private(const char *root, int create) {
     if (selected < 0) return result;
     state = openat(selected, ".bridge", dir_flags);
     if (state >= 0) log = openat(state, "log", dir_flags);
-    if (log >= 0 && private_vault_directory(log)) vault = openat(log, "trash", dir_flags);
+    if (log >= 0 && private_vault_directory(log)) vault = openat(log, leaf, dir_flags);
     if (vault >= 0 && private_vault_directory(vault) &&
         fsync(vault) == 0 && fsync(log) == 0 && fsync(state) == 0 && fsync(selected) == 0)
         result = 1;
@@ -633,6 +675,14 @@ int bridge_trash_private(const char *root, int create) {
     if (state >= 0) close(state);
     close(selected);
     return result;
+}
+
+int bridge_trash_private(const char *root, int create) {
+    return durable_log_child(root, "trash", create);
+}
+
+int bridge_undo_private(const char *root, int create) {
+    return durable_log_child(root, "undo", create);
 }
 
 int bridge_log_find(const char *root, struct bridge_log_selection *view) {

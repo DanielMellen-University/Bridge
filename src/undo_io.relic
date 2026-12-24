@@ -1,0 +1,7 @@
+fun status(root, create = false) = host_call("bridge_undo_status", [root, create])
+fun identity(root, relative, folder) = host_call("bridge_undo_identity", [root, relative, folder])
+fun write(root, relative, bytes, expected = none)
+    return host_call("bridge_undo_write", [root, relative, bytes, expected])
+
+fun retire_baseline(root, relative, escrow, expected)
+    return host_call("bridge_undo_retire_baseline", [root, relative, escrow, expected])

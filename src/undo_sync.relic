@@ -1,0 +1,262 @@
+# Undo starts only from the latest committed history for the exact
+# selected roots. Validation and preview never modify the live trees.
+use atomic
+use journal
+use std/strings
+use two_way_io
+use two_way_plan
+use two_way_record
+use two_way_verify
+use undo_head
+use undo_images
+use undo_manifest
+use undo_plan
+use undo_record
+use undo_store
+use undo_io
+use two_way_trash
+use two_way_state
+
+fun expected_record(root, manifest)
+    let after = two_way_io.read(root, undo_store.artifact(manifest.attempt, ".after-record"), true)
+    if two_way_io.digest(after) != manifest.baseline_after or undo_store.baseline(root, manifest.mode) != after
+        fail("last-sync metadata changed after the recorded sync")
+    return after
+
+fun prior_record(root, manifest)
+    if manifest.baseline_before == "-"
+        return none
+    let before = two_way_io.read(root, undo_store.artifact(manifest.attempt, ".before-record"), true)
+    if two_way_io.digest(before) != manifest.baseline_before
+        fail("protected earlier last-sync metadata is damaged")
+    return before
+
+fun preimage(right, root, manifest, row, index)
+    let before = row.before
+    if before.kind != "file"
+        if row.trash != "-"
+            undo_record.verify_trash(root, row.path, before, row.trash)
+        return none
+    let bytes = two_way_io.read(right, undo_store.preimage(manifest.attempt, index), true)
+    if not two_way_plan.same(before, two_way_plan.regular(two_way_io.size(bytes), two_way_io.digest(bytes)))
+        fail("protected original bytes changed: " + two_way_record.show_path(row.path))
+    if row.trash != "-"
+        let recovered = undo_record.verify_trash(root, row.path, before, row.trash)
+        if recovered != bytes
+            fail("verified trash differs from the saved preimage")
+        return recovered
+    return bytes
+
+fun parent_and_name(path)
+    let pieces = strings.split(path, "/")
+    return {parent: strings.join(slice(pieces, 0, len(pieces) - 1), "/"), name: pieces[len(pieces) - 1]}
+
+fun expected_children(rows)
+    let expected = {}
+    for row in rows
+        if row.after.kind != "absent"
+            let parts = parent_and_name(row.path)
+            let parent = row.side + "/" + parts.parent
+            if parent not in expected
+                expected[parent] = {}
+            expected[parent][parts.name] = true
+    return expected
+
+fun validate_topology_and_capacity(left, right, rows)
+    let by_path = {}
+    let i = 0
+    for row in rows
+        by_path[row.side + "/" + row.path] = {row: row, index: i}
+        i = i + 1
+    let trash_size = 0
+    let checked_vaults = {}
+    i = 0
+    for row in rows
+        let parts = parent_and_name(row.path)
+        let parent_key = row.side + "/" + parts.parent
+        if parent_key in by_path
+            let parent = by_path[parent_key]
+            if row.after.kind == "absent"
+                if parent.row.before.kind != "dir" or parent.row.after.kind != "absent" or parent.index <= i
+                    fail("undo manifest deletes a parent out of order")
+            else if parent.row.before.kind != "absent" or parent.row.after.kind != "dir" or parent.index >= i or row.before.kind != "absent"
+                fail("undo manifest creates a parent out of order")
+        if row.before.kind == "absent"
+            if row.side not in checked_vaults
+                let root = undo_record.roots_root(left, right, row.side)
+                if two_way_io.trash_vault(root) == "unsafe"
+                    fail("undo needs a safe private trash vault on the " + row.side)
+                checked_vaults[row.side] = true
+            if row.after.kind == "file"
+                trash_size = trash_size + row.after.size
+                if trash_size > 1073741824
+                    fail("new content exceeds the 1 GiB undo recovery limit")
+        i = i + 1
+
+fun verify_directory(root, row, children)
+    let key = row.side + "/" + row.path
+    let names = {}
+    if key in children
+        names = children[key]
+    let live = two_way_io.list(root, row.path)
+    if len(live) != len(names)
+        fail("created directory contains changes after sync: " + two_way_record.show_path(row.path))
+    for name in live
+        if name not in names
+            fail("created directory contains an unrecorded path: " + two_way_record.show_path(row.path))
+
+fun verify_post(root, row)
+    let live = undo_record.inspect(root, row.path)
+    if not undo_images.matches(row.after, live.image)
+        fail("path changed after recorded sync: " + row.side + " " + two_way_record.show_path(row.path))
+    return live.bytes
+
+fun verify_peer(left, right, row)
+    let root = undo_record.other_root(left, right, row.side)
+    if not undo_images.matches(row.peer, undo_record.inspect(root, row.path).image)
+        fail("peer path changed after recorded sync: " + two_way_record.show_path(row.path))
+
+fun prepare(left, right)
+    let loaded = undo_store.read_head(right)
+    if loaded.pointer == none or loaded.pointer.state == "inactive" or loaded.pointer.state == "used"
+        fail("nothing to undo for these folders; run sync with --record-undo before a future change")
+    if loaded.pointer.state != "ready"
+        fail("undo history is incomplete; inspect the protected recovery copies")
+    let path = undo_store.artifact(loaded.pointer.attempt, ".manifest")
+    let bytes = two_way_io.read(right, path, true)
+    if two_way_io.size(bytes) > 16777216 or two_way_io.digest(bytes) != loaded.pointer.seal
+        fail("undo manifest is damaged or too large")
+    let manifest = undo_manifest.decode(bytes)
+    if manifest.attempt != loaded.pointer.attempt
+        fail("undo manifest does not match the latest pointer")
+    two_way_verify.pair(left, right, manifest.pair)
+    let after = expected_record(right, manifest)
+    let before = prior_record(right, manifest)
+    validate_topology_and_capacity(left, right, manifest.rows)
+    let children = expected_children(manifest.rows)
+    let index = 0
+    for row in manifest.rows
+        let root = undo_record.roots_root(left, right, row.side)
+        verify_post(root, row)
+        verify_peer(left, right, row)
+        if undo_plan.inverse(row.before, row.after) == "retire-directory"
+            verify_directory(root, row, children)
+        preimage(right, root, manifest, row, index)
+        index = index + 1
+    if undo_store.read_head(right).text != loaded.text or undo_store.baseline(right, manifest.mode) != after
+        fail("undo history or baseline changed during preflight")
+    return {left: left, right: right, manifest: manifest, head: loaded.text, before: before, after: after}
+
+fun show(prepared)
+    let rows = prepared.manifest.rows
+    let i = len(rows) - 1
+    while i >= 0
+        let row = rows[i]
+        print(undo_plan.inverse(row.before, row.after) + " " + row.side + ": " + two_way_record.show_path(row.path))
+        i = i - 1
+    print("restore previous " + prepared.manifest.mode + " last-sync record")
+
+fun check_application(prepared, pending)
+    two_way_verify.pair(prepared.left, prepared.right, prepared.manifest.pair)
+    if undo_store.read_head(prepared.right).text != pending or undo_store.baseline(prepared.right, prepared.manifest.mode) != prepared.after
+        fail("undo history or last-sync metadata changed during application")
+
+fun reverse_one(prepared, row, index, pending)
+    check_application(prepared, pending)
+    let root = undo_record.roots_root(prepared.left, prepared.right, row.side)
+    let current = verify_post(root, row)
+    verify_peer(prepared.left, prepared.right, row)
+    let kind = undo_plan.inverse(row.before, row.after)
+    if kind == "retire-created" or kind == "retire-directory"
+        if kind == "retire-directory" and len(two_way_io.list(root, row.path)) != 0
+            fail("created directory is no longer empty during undo")
+        let recovery = two_way_trash.archive(root, row.path, row.after, current)
+        check_application(prepared, pending)
+        verify_post(root, row)
+        two_way_trash.retire(root, row.path, current, recovery)
+        print("undo trash " + row.side + " " + two_way_record.show_path(row.path) + " -> " + recovery.receipt)
+        return
+    if kind == "recreate-directory"
+        preimage(prepared.right, root, prepared.manifest, row, index)
+        atomic.mkdir(root, row.path)
+        return
+    let contents = preimage(prepared.right, root, prepared.manifest, row, index)
+    verify_post(root, row)
+    let status = two_way_io.write(root, row.path, contents, current)
+    if status != "ok"
+        fail("undo publication returned " + status + " at " + two_way_record.show_path(row.path))
+
+fun restore_baseline(prepared)
+    let mode = prepared.manifest.mode
+    let path = undo_store.baseline_path(mode)
+    let result = ""
+    if prepared.before == none
+        let escrow = undo_store.artifact(prepared.manifest.attempt, ".after-record")
+        result = undo_io.retire_baseline(prepared.right, path, escrow, prepared.after)
+    else if mode == "two-way"
+        result = two_way_state.publish(prepared.right, prepared.before, prepared.after)
+    else
+        result = two_way_io.write(prepared.right, path, prepared.before, prepared.after)
+    if result != "ok" or undo_store.baseline(prepared.right, mode) != prepared.before
+        fail("undo could not verify restoration of the prior last-sync metadata")
+
+fun append_journal(prepared, outcome, completed)
+    return journal.append_entry(prepared.left, prepared.right, false, outcome, completed, false, false, true)
+
+fun check_journal_budget(prepared)
+    let cap = 256 + len(journal.escape(prepared.left)) + len(journal.escape(prepared.right))
+    for row in prepared.manifest.rows
+        cap = cap + 24 + len(journal.escape(row.path))
+        if cap > 262144
+            fail("undo plan exceeds the bounded private operation log")
+
+fun apply(prepared)
+    check_journal_budget(prepared)
+    let attempt = prepared.manifest.attempt
+    undo_store.claim(prepared.right, {text: prepared.head, pointer: undo_head.decode(prepared.head)})
+    let pending = undo_store.transition(prepared.right, prepared.head, "pending", attempt)
+    let completed = []
+    let rows = prepared.manifest.rows
+    let outcome = "incomplete"
+    try
+        let i = len(rows) - 1
+        while i >= 0
+            let row = rows[i]
+            reverse_one(prepared, row, i, pending)
+            let action = "restore-"
+            if row.before.kind == "absent"
+                action = "retire-"
+            append(completed, {kind: action + row.side, path: row.path})
+            i = i - 1
+        outcome = "verify-error"
+        check_application(prepared, pending)
+        for row in rows
+            let root = undo_record.roots_root(prepared.left, prepared.right, row.side)
+            let live = undo_record.inspect(root, row.path)
+            if not two_way_plan.same(row.before, live.image)
+                fail("restoration could not be verified at " + two_way_record.show_path(row.path))
+        outcome = "baseline-error"
+        restore_baseline(prepared)
+    catch e
+        let issue = append_journal(prepared, outcome, completed)
+        if issue != ""
+            eprint("bridge: incomplete undo journal could not be confirmed: " + issue)
+        fail(e.message + "; undo history remains incomplete, no automatic retry")
+    let issue = append_journal(prepared, "undone", completed)
+    if issue != ""
+        fail("undo results were restored, but the private undo journal could not be confirmed: " + issue)
+    undo_store.transition(prepared.right, pending, "used", attempt)
+    print("undid the latest recorded sync; protected recovery was retained")
+    return 0
+
+fun run(left, right, preview)
+    try
+        let prepared = prepare(left, right)
+        show(prepared)
+        if preview
+            print("preview: " + str(len(prepared.manifest.rows)) + " undo actions; nothing was written")
+            return 0
+        return apply(prepared)
+    catch e
+        eprint("bridge: undo stopped: " + e.message)
+        return 3

@@ -10,6 +10,7 @@
 #include "log_local.h"
 #include "conflict_vault.h"
 #include "trash_native.h"
+#include "undo_native.h"
 #include "trash_recovery.h"
 #include "two_way_native.h"
 #include <stdio.h>
@@ -245,6 +246,33 @@ static int same_object(const BY_HANDLE_FILE_INFORMATION *a, const BY_HANDLE_FILE
            a->nFileSizeHigh == b->nFileSizeHigh && a->nFileSizeLow == b->nFileSizeLow &&
            a->dwFileAttributes == b->dwFileAttributes &&
            CompareFileTime(&a->ftLastWriteTime, &b->ftLastWriteTime) == 0;
+}
+
+int bridge_undo_identity(const char *root, const char *relative, int folder, char out[BRIDGE_UNDO_ID_CAP]) {
+    struct bridge_win_target target;
+    BY_HANDLE_FILE_INFORMATION info;
+    int result = -1;
+    if (prepare_target(root, relative, &target) != 0) return -1;
+    const DWORD flags = FILE_FLAG_OPEN_REPARSE_POINT | (folder ? FILE_FLAG_BACKUP_SEMANTICS : 0);
+    HANDLE file = CreateFileW(target.path, FILE_READ_ATTRIBUTES, FILE_SHARE_READ,
+                              NULL, OPEN_EXISTING, flags, NULL);
+    if (failed(file) || !GetFileInformationByHandle(file, &info) ||
+        (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) ||
+        (folder ? !(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) : !ordinary(file, &info))) goto done;
+    int n = snprintf(out, BRIDGE_UNDO_ID_CAP, "%lx:%lx:%lx", (unsigned long)info.dwVolumeSerialNumber,
+                     (unsigned long)info.nFileIndexHigh, (unsigned long)info.nFileIndexLow);
+    if (!folder && n > 0 && n < BRIDGE_UNDO_ID_CAP) {
+        FILE_BASIC_INFO basic;
+        if (!GetFileInformationByHandleEx(file, FileBasicInfo, &basic, sizeof basic)) goto done;
+        const int suffix = snprintf(out + n, BRIDGE_UNDO_ID_CAP - (size_t)n, ":%llx",
+                                    (unsigned long long)basic.ChangeTime.QuadPart);
+        if (suffix <= 0 || suffix >= BRIDGE_UNDO_ID_CAP - n) goto done;
+    }
+    if (n > 0 && n < BRIDGE_UNDO_ID_CAP) result = 0;
+done:
+    if (!failed(file)) CloseHandle(file);
+    drop_target(&target);
+    return result;
 }
 
 static PSECURITY_DESCRIPTOR security(HANDLE handle) {
@@ -623,6 +651,12 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
     if (opts->owner_private && !opts->fresh && !opts->expected) return BRIDGE_WRITE_METADATA;
     const int conflict = opts->owner_private == BRIDGE_CONFLICT_PRIVATE_WRITE;
     const int trash = opts->owner_private == BRIDGE_TRASH_PRIVATE_WRITE;
+    const int undo = opts->owner_private == BRIDGE_UNDO_PRIVATE_WRITE;
+    if (undo) {
+        const int target_kind = bridge_undo_path_kind(relative);
+        if (!target_kind || (!opts->fresh && (target_kind != BRIDGE_UNDO_POINTER || !opts->expected)))
+            return BRIDGE_WRITE_ERROR;
+    }
     if (conflict && (!opts->fresh || opts->expected || !bridge_conflict_path_ok(relative)))
         return BRIDGE_WRITE_ERROR;
     if (trash && (!opts->fresh || opts->expected || bridge_trash_path_kind(relative) == BRIDGE_TRASH_INVALID))
@@ -646,7 +680,7 @@ int bridge_atomic_write(const char *root, const char *relative, const char *byte
         if (attrs != INVALID_FILE_ATTRIBUTES || reason != ERROR_FILE_NOT_FOUND) goto done;
     }
     if (!private_policy(&policy, 0, opts->owner_private)) goto done;
-    if (conflict || trash) {
+    if (conflict || trash || undo) {
         /* prepare_target keeps this ordinary parent opened without
          * delete sharing. Check its protected ACL before staging. */
         HANDLE vault = CreateFileW(target.parent, FILE_READ_ATTRIBUTES | READ_CONTROL,
@@ -819,6 +853,10 @@ int bridge_conflict_private(const char *root, int create) {
 
 int bridge_trash_private(const char *root, int create) {
     return private_log_child(root, BRIDGE_TRASH_DIR, create);
+}
+
+int bridge_undo_private(const char *root, int create) {
+    return private_log_child(root, BRIDGE_UNDO_DIR, create);
 }
 
 int bridge_log_private(const char *root, int create) {

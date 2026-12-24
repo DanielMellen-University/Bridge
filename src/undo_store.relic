@@ -1,0 +1,110 @@
+# All history is on the right root in a protected vault. Immutable
+# artifacts are keyed to an attempt; only the verified pointer advances.
+use std/strings
+use atomic
+use two_way_io
+use two_way_verify
+use two_way_state
+use undo_head
+use undo_io
+
+fun stem(attempt)
+    if not undo_head.valid_stamp(attempt)
+        fail("invalid undo attempt identifier")
+    return undo_head.DIRECTORY + "/" + slice(attempt, 0, len(attempt) - 6)
+
+fun artifact(attempt, suffix) = stem(attempt) + suffix
+
+fun preimage(attempt, i)
+    if i < 0 or i >= 4096
+        fail("undo path count exceeds the supported limit")
+    let index = str(i)
+    while len(index) < 6
+        index = "0" + index
+    return artifact(attempt, "-" + index + ".payload")
+
+fun baseline_path(mode)
+    if mode == "one-way"
+        return ".bridge/last-sync.txt"
+    if mode == "two-way"
+        return two_way_state.BASELINE
+    fail("unknown undo sync mode")
+
+fun baseline(root, mode)
+    let path = baseline_path(mode)
+    let kind = two_way_verify.live_kind(root, path)
+    if kind == "missing"
+        return none
+    if kind != "file"
+        fail("last-sync metadata path is unsafe")
+    let text = two_way_io.read(root, path, mode == "two-way")
+    if two_way_io.size(text) > 16777216
+        fail("last-sync metadata exceeds the undo size limit")
+    return text
+
+fun digest_or_absent(bytes)
+    if bytes == none
+        return "-"
+    return two_way_io.digest(bytes)
+
+fun read_head(root)
+    let status = undo_io.status(root)
+    if status == "missing"
+        return {text: none, pointer: none}
+    if status != "private"
+        fail("undo history vault is unsafe or not private")
+    let kind = atomic.kind(root, undo_head.HEAD)
+    if kind == "missing"
+        return {text: none, pointer: none}
+    if kind != "file"
+        fail("latest undo history path is unsafe")
+    let text = two_way_io.read(root, undo_head.HEAD, true)
+    if two_way_io.size(text) > 1024
+        fail("latest undo history pointer exceeds its limit")
+    return {text: text, pointer: undo_head.decode(text)}
+
+fun immutable(root, path, bytes)
+    if undo_io.write(root, path, bytes) != "ok" or two_way_io.read(root, path, true) != bytes
+        fail("could not durably confirm the private undo artifact")
+
+fun transition(root, expected, state, attempt, seal = "-")
+    let next_text = undo_head.encode(state, attempt, seal)
+    if undo_io.write(root, undo_head.HEAD, next_text, expected) != "ok"
+        fail("undo history pointer changed or cannot be safely updated")
+    let current = read_head(root)
+    if current.text != next_text
+        fail("could not verify the published undo history pointer")
+    return next_text
+
+# Native exclusive artifact publication is the one-winner operation.
+# Even where the small latest-pointer replacement alone is not a kernel CAS,
+# a generation cannot be claimed twice. Claims are never reused or deleted.
+fun claim(root, previous)
+    let key = undo_head.DIRECTORY + "/initial.claim"
+    let token = "bridge-undo-initial 1"
+    if previous.pointer != none
+        let active = previous.pointer
+        if active.state == "pending"
+            fail("another operation is pending in the private undo history")
+        key = artifact(active.attempt, ".claim-" + active.state)
+        token = previous.text
+    if read_head(root).text != previous.text
+        fail("the undo generation changed before it could be claimed")
+    immutable(root, key, token)
+    if read_head(root).text != previous.text
+        fail("the undo generation changed while its exclusive claim was published")
+
+fun invalidate(root)
+    let history = read_head(root)
+    if history.pointer == none
+        return none
+    if history.pointer.state == "pending"
+        fail("an incomplete undo-recorded operation is present; inspect the private recovery history before changing these folders")
+    let stamp = host_call("bridge_log_stamp", [])
+    claim(root, history)
+    let pending = transition(root, history.text, "pending", stamp.entry)
+    return {attempt: stamp.entry, pending: pending}
+
+fun finish_unrecorded(root, hold)
+    if hold != none
+        transition(root, hold.pending, "inactive", hold.attempt)

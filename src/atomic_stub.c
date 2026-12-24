@@ -2,6 +2,7 @@
 #include "log_local.h"
 #include "conflict_vault.h"
 #include "trash_native.h"
+#include "undo_native.h"
 #include "two_way_native.h"
 
 /* Unsupported filesystems/platforms must not silently truncate live files. */
@@ -67,5 +68,15 @@ int bridge_conflict_private(const char *root, int create) {
 
 int bridge_trash_private(const char *root, int create) {
     (void)root; (void)create;
+    return -1;
+}
+
+int bridge_undo_private(const char *root, int create) {
+    (void)root; (void)create;
+    return -1;
+}
+
+int bridge_undo_identity(const char *root, const char *relative, int folder, char out[BRIDGE_UNDO_ID_CAP]) {
+    (void)root; (void)relative; (void)folder; (void)out;
     return -1;
 }
