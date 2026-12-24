@@ -98,3 +98,24 @@ test "$(cat "$right/shared.txt")" = 'incoming revision'
 ```
 
 The report identifies the source deletion. The destination remains intact.
+
+## Exclude generated files
+
+Quote globs so Bridge rather than the shell expands them. The same set of
+rules applies to both trees.
+
+```sh
+left="$demo/ignore-left"
+right="$demo/ignore-right"
+rules="$demo/bridge.ignore"
+mkdir "$left" "$right" "$left/cache"
+printf '%s\n' 'cache/' > "$rules"
+printf '%s\n' 'keep' > "$left/keep.txt"
+printf '%s\n' 'skip' > "$left/cache/item"
+printf '%s\n' 'discardable fixture' > "$left/skip.tmp"
+"$BRIDGE" sync --preview --ignore-file "$rules" --ignore '*.tmp' "$left" "$right"
+"$BRIDGE" sync --ignore-file "$rules" --ignore '*.tmp' "$left" "$right"
+cmp "$left/keep.txt" "$right/keep.txt"
+test ! -e "$right/cache"
+test ! -e "$right/skip.tmp"
+```
