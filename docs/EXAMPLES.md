@@ -213,3 +213,28 @@ test ! -e "$right/unrelated.txt"
 
 Review copies before choosing a shared result. Once both live versions
 agree, a normal two-way preview can show the next plan.
+
+## Record and undo a one-way sync
+
+Create the destination first. A normal unrecorded sync is not reversible
+with `undo`. After a recorded sync, preview before applying the inverse.
+
+```sh
+left="$demo/undo-left"
+right="$demo/undo-right"
+mkdir "$left" "$right"
+printf '%s\n' 'incoming' > "$left/shared.txt"
+printf '%s\n' 'original' > "$right/shared.txt"
+printf '%s\n' 'new file' > "$left/new.txt"
+"$BRIDGE" sync --record-undo "$left" "$right"
+"$BRIDGE" undo --dry-run "$left" "$right"
+test "$(cat "$right/shared.txt")" = 'incoming'
+test -f "$right/new.txt"
+"$BRIDGE" undo "$left" "$right"
+test "$(cat "$right/shared.txt")" = 'original'
+test ! -e "$right/new.txt"
+test "$(cat "$left/shared.txt")" = 'incoming'
+expect_exit 3 "$BRIDGE" undo "$left" "$right"
+```
+
+The second attempt refuses because the latest record has been used.
