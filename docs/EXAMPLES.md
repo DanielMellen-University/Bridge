@@ -185,3 +185,31 @@ test -f "${1%.payload}.path"
 The paired receipt and payload remain private in the folder where Bridge
 retired the file. See [trash recovery](../README.md#recoverable-trash-for-explicit-two-way-deletions)
 before attempting a manual restore.
+
+## Keep both sides of a conflict
+
+First establish a common version, then edit it differently on each side.
+Preview and preservation both return 1 because the conflict remains
+unresolved. Preservation does not apply the unrelated copy.
+
+```sh
+left="$demo/conflict-left"
+right="$demo/conflict-right"
+mkdir "$left" "$right"
+printf '%s\n' 'common base' > "$left/shared.txt"
+"$BRIDGE" sync --two-way "$left" "$right"
+printf '%s\n' 'left edit' > "$left/shared.txt"
+printf '%s\n' 'right edit' > "$right/shared.txt"
+printf '%s\n' 'do not copy yet' > "$left/unrelated.txt"
+expect_exit 1 "$BRIDGE" sync --two-way --keep-conflicts --preview "$left" "$right"
+test ! -e "$right/.bridge/log/conflicts"
+expect_exit 1 "$BRIDGE" sync --two-way --keep-conflicts "$left" "$right"
+set -- "$right"/.bridge/log/conflicts/left-*.copy
+cmp "$left/shared.txt" "$1"
+set -- "$right"/.bridge/log/conflicts/right-*.copy
+cmp "$right/shared.txt" "$1"
+test ! -e "$right/unrelated.txt"
+```
+
+Review copies before choosing a shared result. Once both live versions
+agree, a normal two-way preview can show the next plan.
