@@ -79,3 +79,55 @@ printf 'Staged Linux archive and checksum: %s\n' "$out"
 Keep the existing `bridge` executable bit when staging and extracting.
 The archive root is named after the target. It deliberately excludes source
 histories, build caches, fixture trees, and all `.bridge` metadata.
+
+## Build, archive, and smoke Windows amd64
+
+Use an x64 Visual Studio toolchain and PowerShell on an amd64 Windows
+runner. The Windows build uses the system digest provider; no OpenSSL
+installation is needed. Run from the clean source checkout and verify the
+same pinned Relic tree prepared above.
+
+```powershell
+$pin = 'c0759ada29ecb3720e6f0d2469b5c3791b15d02a'
+if ((git -C ../relic-pinned rev-parse HEAD) -ne $pin) { throw 'Wrong Relic pin' }
+cmake -S . -B build-release -A x64 "-DRELIC_SOURCE_DIR=$PWD/../relic-pinned"
+if ($LASTEXITCODE -ne 0) { throw 'Configure failed' }
+cmake --build build-release --config Release --parallel 4
+if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+ctest --test-dir build-release -C Release --output-on-failure
+if ($LASTEXITCODE -ne 0) { throw 'Tests failed' }
+$bridge = (Resolve-Path build-release/Release/bridge.exe).Path
+if ((& $bridge --version) -ne 'bridge 1.0.0') { throw 'Wrong version' }
+
+$name = 'bridge_1.0.0_windows_amd64'
+$out = Join-Path ([IO.Path]::GetTempPath()) ('bridge-release-' + [Guid]::NewGuid())
+$stage = Join-Path $out $name
+New-Item -ItemType Directory -Path (Join-Path $stage 'docs') -ErrorAction Stop | Out-Null
+Copy-Item -LiteralPath $bridge -Destination $stage -ErrorAction Stop
+Copy-Item -LiteralPath README.md,LICENSE,CHANGELOG.md,DESIGN.md,BACKLOG.md -Destination $stage -ErrorAction Stop
+Copy-Item -LiteralPath docs/EXAMPLES.md,docs/RELEASING.md -Destination (Join-Path $stage 'docs') -ErrorAction Stop
+Push-Location $out
+try {
+    cmake -E tar cf "$name.zip" --format=zip "$name"
+    if ($LASTEXITCODE -ne 0) { throw 'Archive failed' }
+    $digest = (Get-FileHash "$name.zip" -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+    [IO.File]::WriteAllText((Join-Path $out "$name.zip.sha256"), "$digest  $name.zip`n", [Text.Encoding]::ASCII)
+    New-Item -ItemType Directory -Path extracted -ErrorAction Stop | Out-Null
+    Push-Location extracted
+    try {
+        cmake -E tar xf (Join-Path $out "$name.zip")
+        if ($LASTEXITCODE -ne 0) { throw 'Extraction failed' }
+        $extracted = Join-Path $name 'bridge.exe'
+        if ((& ".\$extracted" --version) -ne 'bridge 1.0.0') { throw 'Archive smoke failed' }
+    } finally {
+        Pop-Location
+    }
+} finally {
+    Pop-Location
+}
+Write-Output "Staged Windows archive and checksum: $out"
+```
+
+Run the checked native CTest suite before packaging and do not substitute
+a Linux cross-build for a native Windows test. The POSIX permission demo
+does not apply on Windows.
