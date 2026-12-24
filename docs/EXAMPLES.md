@@ -27,3 +27,21 @@ expect_exit() {
 
 These recipes leave their fixtures in the printed folder so you can inspect
 the results. They do not edit an existing project or backup.
+
+## Scan without changing files
+
+A differing scan exits 1. It does not create a last-sync record or a log.
+
+```sh
+left="$demo/scan-left"
+right="$demo/scan-right"
+mkdir "$left" "$right"
+printf '%s\n' 'from left' > "$left/note.txt"
+printf '%s\n' 'from right' > "$right/note.txt"
+expect_exit 1 "$BRIDGE" scan "$left" "$right"
+test ! -e "$left/.bridge"
+test ! -e "$right/.bridge"
+```
+
+The report lists `changed` for `note.txt`. Use the exit status to distinguish
+a difference (1) from an unreadable path (3).
