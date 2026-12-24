@@ -212,10 +212,11 @@ fun apply_proposal(left, right, rules, proposal, save_undo)
     check_journal_budget(left, right, proposal.actions)
     let ordered = two_way_plan.ordered(proposal.actions)
     let tx = none
+    let undo_hold = none
     if save_undo
         tx = undo_record.begin(left, right, "two-way", proposal.baseline.text, undo_record.two_way_specs(ordered))
     else
-        undo_store.invalidate(right)
+        undo_hold = undo_store.invalidate(right)
     two_way_io.prepare(right)
     let completed = []
     let i = 0
@@ -256,6 +257,8 @@ fun apply_proposal(left, right, rules, proposal, save_undo)
         fail("verified sync completed, but the private journal could not be confirmed: " + issue)
     if tx != none
         undo_record.finish(tx, text)
+    else
+        undo_store.finish_unrecorded(right, undo_hold)
     print(str(len(completed)) + " two-way changes completed and verified")
     return 0
 

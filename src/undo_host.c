@@ -60,7 +60,7 @@ int bridge_undo_host_write(rl_ctx *cx, rl_value args, rl_value *out) {
         return rl_fail(cx, "undo history publication expects a validated artifact and bytes");
     const rl_str *bytes = (const rl_str *)list->items[2].u.o;
     const int kind = bridge_undo_path_kind(relative);
-    if (bytes->len > (kind == BRIDGE_UNDO_POINTER ? 1024u : BRIDGE_TW_FILE_LIMIT))
+    if (bytes->len > ((kind == BRIDGE_UNDO_POINTER || kind == BRIDGE_UNDO_CLAIM) ? 1024u : BRIDGE_TW_FILE_LIMIT))
         return rl_fail(cx, "undo history artifact exceeds the byte limit");
     if (list->items[3].k == RL_STR) {
         const rl_str *before = (const rl_str *)list->items[3].u.o;

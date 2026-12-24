@@ -8,7 +8,7 @@
 #define BRIDGE_UNDO_ID_CAP 96
 
 enum bridge_undo_kind { BRIDGE_UNDO_INVALID, BRIDGE_UNDO_POINTER, BRIDGE_UNDO_MANIFEST,
-                        BRIDGE_UNDO_BASELINE_BEFORE, BRIDGE_UNDO_BASELINE_AFTER, BRIDGE_UNDO_PREIMAGE };
+                        BRIDGE_UNDO_BASELINE_BEFORE, BRIDGE_UNDO_BASELINE_AFTER, BRIDGE_UNDO_PREIMAGE, BRIDGE_UNDO_CLAIM };
 
 int bridge_undo_path_kind(const char *path);
 int bridge_undo_private(const char *root, int create);

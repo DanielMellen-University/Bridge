@@ -7,6 +7,7 @@
 int bridge_undo_path_kind(const char *path) {
     const size_t prefix = sizeof BRIDGE_UNDO_PREFIX - 1;
     if (!strcmp(path, BRIDGE_UNDO_LATEST)) return BRIDGE_UNDO_POINTER;
+    if (!strcmp(path, BRIDGE_UNDO_PREFIX "initial.claim")) return BRIDGE_UNDO_CLAIM;
     if (strncmp(path, BRIDGE_UNDO_PREFIX, prefix)) return BRIDGE_UNDO_INVALID;
     const char *name = path + prefix;
     if (strlen(name) <= STEM) return BRIDGE_UNDO_INVALID;
@@ -15,6 +16,8 @@ int bridge_undo_path_kind(const char *path) {
     memcpy(stamp + STEM, ".entry", sizeof ".entry");
     if (!bridge_log_name_ok(stamp)) return BRIDGE_UNDO_INVALID;
     const char *suffix = name + STEM;
+    if (!strcmp(suffix, ".claim-ready") || !strcmp(suffix, ".claim-inactive") ||
+        !strcmp(suffix, ".claim-used")) return BRIDGE_UNDO_CLAIM;
     if (!strcmp(suffix, ".manifest")) return BRIDGE_UNDO_MANIFEST;
     if (!strcmp(suffix, ".before-record")) return BRIDGE_UNDO_BASELINE_BEFORE;
     if (!strcmp(suffix, ".after-record")) return BRIDGE_UNDO_BASELINE_AFTER;

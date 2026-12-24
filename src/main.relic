@@ -279,6 +279,7 @@ fun run_sync(rest)
         print(report.preview_summary(actions))
         return
     let undo_tx = none
+    let undo_hold = none
     if args.record_undo and dest_missing
         eprint("bridge: --record-undo requires an existing destination folder")
         os.exit(3)
@@ -290,7 +291,7 @@ fun run_sync(rest)
                     prior = last.text
                 undo_tx = undo_record.begin(source, dest, "one-way", prior, undo_record.one_way_specs(actions))
             else
-                undo_store.invalidate(dest)
+                undo_hold = undo_store.invalidate(dest)
         catch e
             eprint("bridge: " + e.message)
             os.exit(3)
@@ -372,6 +373,12 @@ fun run_sync(rest)
             undo_record.finish(undo_tx, after_record)
         catch e
             eprint("bridge: sync finished, but undo history is incomplete: " + e.message)
+            os.exit(3)
+    else
+        try
+            undo_store.finish_unrecorded(dest, undo_hold)
+        catch e
+            eprint("bridge: sync finished, but stale undo history could not be marked inactive: " + e.message)
             os.exit(3)
 
 fun run_undo(rest)

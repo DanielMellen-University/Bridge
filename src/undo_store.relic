@@ -76,11 +76,35 @@ fun transition(root, expected, state, attempt, seal = "-")
         fail("could not verify the published undo history pointer")
     return next_text
 
+# Native exclusive artifact publication is the one-winner operation.
+# Even where the small latest-pointer replacement alone is not a kernel CAS,
+# a generation cannot be claimed twice. Claims are never reused or deleted.
+fun claim(root, previous)
+    let key = undo_head.DIRECTORY + "/initial.claim"
+    let token = "bridge-undo-initial 1"
+    if previous.pointer != none
+        let active = previous.pointer
+        if active.state == "pending"
+            fail("another operation is pending in the private undo history")
+        key = artifact(active.attempt, ".claim-" + active.state)
+        token = previous.text
+    if read_head(root).text != previous.text
+        fail("the undo generation changed before it could be claimed")
+    immutable(root, key, token)
+    if read_head(root).text != previous.text
+        fail("the undo generation changed while its exclusive claim was published")
+
 fun invalidate(root)
     let history = read_head(root)
     if history.pointer == none
-        return
+        return none
     if history.pointer.state == "pending"
         fail("an incomplete undo-recorded operation is present; inspect the private recovery history before changing these folders")
-    if history.pointer.state == "ready"
-        transition(root, history.text, "inactive", history.pointer.attempt)
+    let stamp = host_call("bridge_log_stamp", [])
+    claim(root, history)
+    let pending = transition(root, history.text, "pending", stamp.entry)
+    return {attempt: stamp.entry, pending: pending}
+
+fun finish_unrecorded(root, hold)
+    if hold != none
+        transition(root, hold.pending, "inactive", hold.attempt)

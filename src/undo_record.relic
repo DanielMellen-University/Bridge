@@ -111,6 +111,7 @@ fun begin(left, right, mode, baseline_before, specs)
     let stamp = host_call("bridge_log_stamp", [])
     let tx = {left: left, right: right, mode: mode, pair: pair, attempt: stamp.entry,
               entries: entries, prior: baseline_before, pending: ""}
+    undo_store.claim(right, previous)
     tx.pending = undo_store.transition(right, previous.text, "pending", tx.attempt)
     if baseline_before != none
         undo_store.immutable(right, undo_store.artifact(tx.attempt, ".before-record"), baseline_before)
