@@ -8,7 +8,7 @@ use undo_head
 use undo_plan
 use trash_receipt
 
-let HEADER = "bridge-undo-manifest 1"
+let HEADER = "bridge-undo-manifest 2"
 
 fun baseline_digest(value) = value == "-" or two_way_record.valid_digest(value)
 
@@ -28,7 +28,7 @@ fun encode(tx)
         let trash = "-"
         if "trash" in entry and entry.trash != "-"
             trash = trash_path_field(entry.trash)
-        append(lines, entry.side + "\t" + undo_images.state_field(entry.before) + "\t" + undo_images.state_field(entry.after) + "\t" + record.escape_path(entry.path) + "\t" + trash)
+        append(lines, entry.side + "\t" + undo_images.state_field(entry.before) + "\t" + undo_images.state_field(entry.after) + "\t" + record.escape_path(entry.path) + "\t" + trash + "\t" + undo_images.state_field(entry.peer))
     return strings.join(lines, "\n") + "\n"
 
 fun field(line, prefix)
@@ -52,7 +52,7 @@ fun decode(text)
     let i = 7
     while i < len(lines) - 1
         let items = strings.split(lines[i], "\t")
-        if len(items) != 5 or (items[0] != "right" and (items[0] != "left" or mode == "one-way"))
+        if len(items) != 6 or (items[0] != "right" and (items[0] != "left" or mode == "one-way"))
             fail("invalid side in undo manifest")
         let path = record.unescape_path(items[3])
         if path.problem != "" or not two_way_record.valid_path(path.path)
@@ -65,14 +65,17 @@ fun decode(text)
         let now = undo_images.parse_field(items[2])
         if undo_plan.inverse(was, now) == "unsupported"
             fail("undo manifest contains an unsupported transition")
+        let peer = undo_images.parse_field(items[5])
         let trash = items[4]
+        if now.kind != peer.kind
+            fail("undo manifest peer and target types disagree")
         if now.kind == "absent"
             if mode != "two-way" or trash == "-"
                 fail("deleted paths require their verified two-way trash receipt")
             trash = trash_path_field(trash)
         else if trash != "-"
             fail("only deleted paths may reference a trash receipt")
-        append(rows, {side: items[0], path: path.path, before: was, after: now, trash: trash})
+        append(rows, {side: items[0], path: path.path, before: was, after: now, trash: trash, peer: peer})
         i = i + 1
     let tx = {attempt: attempt, mode: mode, pair: pair, baseline_before: before, baseline_after: after, rows: rows}
     if encode(tx) != text

@@ -111,6 +111,11 @@ fun verify_post(root, row)
         fail("path changed after recorded sync: " + row.side + " " + two_way_record.show_path(row.path))
     return live.bytes
 
+fun verify_peer(left, right, row)
+    let root = undo_record.other_root(left, right, row.side)
+    if not undo_images.matches(row.peer, undo_record.inspect(root, row.path).image)
+        fail("peer path changed after recorded sync: " + two_way_record.show_path(row.path))
+
 fun prepare(left, right)
     let loaded = undo_store.read_head(right)
     if loaded.pointer == none or loaded.pointer.state == "inactive" or loaded.pointer.state == "used"
@@ -133,6 +138,7 @@ fun prepare(left, right)
     for row in manifest.rows
         let root = undo_record.roots_root(left, right, row.side)
         verify_post(root, row)
+        verify_peer(left, right, row)
         if undo_plan.inverse(row.before, row.after) == "retire-directory"
             verify_directory(root, row, children)
         preimage(right, root, manifest, row, index)
@@ -159,6 +165,7 @@ fun reverse_one(prepared, row, index, pending)
     check_application(prepared, pending)
     let root = undo_record.roots_root(prepared.left, prepared.right, row.side)
     let current = verify_post(root, row)
+    verify_peer(prepared.left, prepared.right, row)
     let kind = undo_plan.inverse(row.before, row.after)
     if kind == "retire-created" or kind == "retire-directory"
         if kind == "retire-directory" and len(two_way_io.list(root, row.path)) != 0

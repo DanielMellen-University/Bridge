@@ -50,22 +50,23 @@ expect("missing completion seal is not ready", rejected, true)
 
 let first_tx = {attempt: attempt, mode: "one-way", pair: {left: "a:1", right: "a:2"},
                 baseline_before: "-", baseline_after: sum,
-                rows: [{side: "right", path: "safe/name", before: missing, after: later}]}
+                rows: [{side: "right", path: "safe/name", before: missing, after: later, peer: later}]}
 let tx_roundtrip = undo_manifest.decode(undo_manifest.encode(first_tx))
 expect("manifest binds original ordered pair", tx_roundtrip.pair.left, "a:1")
 expect("manifest retains the absence of an initial record", tx_roundtrip.baseline_before, "-")
 expect("manifest retains exact target postimage", tx_roundtrip.rows[0].after.id, later.id)
+expect("manifest retains the relevant peer image", tx_roundtrip.rows[0].peer.id, later.id)
 rejected = false
 try
     undo_manifest.decode(undo_manifest.encode({attempt: attempt, mode: "one-way", pair: first_tx.pair,
-        baseline_before: "-", baseline_after: sum, rows: [{side: "left", path: "bad", before: missing, after: later}]}))
+        baseline_before: "-", baseline_after: sum, rows: [{side: "left", path: "bad", before: missing, after: later, peer: later}]}))
 catch e
     rejected = true
 expect("one-way history cannot name a left-side write", rejected, true)
 rejected = false
 try
     undo_manifest.decode(undo_manifest.encode({attempt: attempt, mode: "two-way", pair: first_tx.pair,
-        baseline_before: "-", baseline_after: sum, rows: [{side: "right", path: "../bad", before: missing, after: later}]}))
+        baseline_before: "-", baseline_after: sum, rows: [{side: "right", path: "../bad", before: missing, after: later, peer: later}]}))
 catch e
     rejected = true
 expect("relative escape cannot enter verified history", rejected, true)

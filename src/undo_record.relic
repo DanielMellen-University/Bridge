@@ -176,9 +176,13 @@ fun finish(tx, baseline_after)
     for entry in tx.entries
         let target = roots_root(tx.left, tx.right, entry.side)
         let after = inspect(target, entry.path).image
+        let source = other_root(tx.left, tx.right, entry.side)
+        let peer = inspect(source, entry.path).image
+        if not undo_images.matches(entry.incoming, peer)
+            fail("recorded sync peer changed before verification: " + two_way_record.show_path(entry.path))
         if not two_way_plan.same(entry.incoming, after)
             fail("recorded sync postimage differs from the selected plan: " + two_way_record.show_path(entry.path))
-        append(rows, {side: entry.side, path: entry.path, before: entry.before, after: after, trash: entry.trash})
+        append(rows, {side: entry.side, path: entry.path, before: entry.before, after: after, trash: entry.trash, peer: peer})
     if len(rows) == 0 and tx.prior == baseline_after
         undo_store.transition(tx.right, tx.pending, "inactive", tx.attempt)
         return
