@@ -13,13 +13,14 @@ use journal
 use two_way
 use undo_record
 use undo_store
+use undo_sync
 use std/lists
 use std/strings
 use std/files
 
 let VERSION = "0.1.0"
 
-let USAGE = "usage: bridge scan [--permissions] [--ignore PATTERN] [--ignore-file FILE] LEFT RIGHT\n       bridge sync [--preview] [--record-undo] [--two-way [--delete | --keep-conflicts]] [--permissions] [--ignore PATTERN] [--ignore-file FILE] SOURCE DEST\n       bridge log [--limit COUNT] DEST\n       bridge --help\n       bridge --version"
+let USAGE = "usage: bridge scan [--permissions] [--ignore PATTERN] [--ignore-file FILE] LEFT RIGHT\n       bridge sync [--preview] [--record-undo] [--two-way [--delete | --keep-conflicts]] [--permissions] [--ignore PATTERN] [--ignore-file FILE] SOURCE DEST\n       bridge undo [--preview] SOURCE DEST\n       bridge log [--limit COUNT] DEST\n       bridge --help\n       bridge --version"
 
 fun usage()
     print("bridge {VERSION}: keep two folders the same")
@@ -36,6 +37,7 @@ fun usage()
     print("                    show what sync would do, changing nothing")
     print("  sync records each sync in DEST/.bridge/last-sync.txt, so the")
     print("                    next sync can tell which side changed or deleted a path")
+    print("  undo [--preview] SOURCE DEST  reverse the latest explicitly recorded sync")
     print("  log DEST          show the newest private sync log entries")
     print("")
     print("permission options:")
@@ -372,6 +374,25 @@ fun run_sync(rest)
             eprint("bridge: sync finished, but undo history is incomplete: " + e.message)
             os.exit(3)
 
+fun run_undo(rest)
+    let folders = []
+    let preview = false
+    let literal = false
+    for word in rest
+        if not literal and word == "--"
+            literal = true
+        else if not literal and (word == "--preview" or word == "--dry-run")
+            preview = true
+        else if not literal and strings.starts_with(word, "-") and word != "-"
+            usage_error("unknown option '{word}' for undo")
+        else
+            append(folders, word)
+    if len(folders) != 2
+        usage_error("undo needs the original SOURCE and DEST folders")
+    let result = undo_sync.run(scan.clean_root(folders[0]), scan.clean_root(folders[1]), preview)
+    if result != 0
+        os.exit(result)
+
 fun run_log(rest)
     let args = rest
     let limit = 20
@@ -413,6 +434,9 @@ fun main()
         return
     if args[0] == "--version" or args[0] == "version"
         print("bridge {VERSION}")
+        return
+    if args[0] == "undo"
+        run_undo(slice(args, 1, len(args)))
         return
     if args[0] == "log"
         run_log(slice(args, 1, len(args)))
