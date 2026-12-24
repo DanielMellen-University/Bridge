@@ -2,7 +2,7 @@
 
 Bridge keeps two folders the same. It compares file contents, not dates, keeps both copies when both sides changed a file, and can show planned changes before it applies them.
 
-Bridge is written in [Relic](https://github.com/DanielMellen-University/Relic). It has two commands: `scan`, which lists how two folders differ, and `sync`, which copies new and changed files from one folder to another. `sync --preview` shows what a sync would do without changing anything.
+Bridge is written in [Relic](https://github.com/DanielMellen-University/Relic). It has `scan`, which lists how two folders differ, `sync`, which copies new and changed files from one folder to another, `undo`, which reverses the latest sync recorded for undo, and `log`, which shows the private sync log. `sync --preview` shows what a sync would do without changing anything.
 
 ## Build
 
@@ -258,10 +258,10 @@ private folder even when there is no data to copy.
 
 | Code | Meaning |
 |---|---|
-| 0 | the folders are the same, sync finished, or help or version was printed |
+| 0 | the folders are the same, sync or undo finished, or help or version was printed |
 | 1 | scan found differences, or sync/preview stopped on a conflict or unsafe destination |
 | 2 | wrong command or arguments |
-| 3 | a folder is missing or not a folder, a path could not be read, sync, the last-sync record, or the sync log encountered an error |
+| 3 | a folder is missing or not a folder, a path could not be read, sync, undo, the last-sync record, or the sync log encountered an error or undo was refused |
 
 Errors go to standard error. When a path cannot be read, scan stops with exit 3 and prints no list.
 
@@ -388,3 +388,36 @@ folders and the receipt/payload pair if an attempt is interrupted. Do not edit
 or move the roots or the private trash while a sync is in progress. This is
 per-file recovery, not a whole-sync transaction or a power-loss guarantee.
 Up to 1 GiB of new recoverable contents can be planned in one invocation.
+
+### Undo the last recorded sync
+
+Undo is explicit in both directions. Add `--record-undo` to the sync you may
+want to reverse, then run `undo` with the same two folders in the same order:
+
+```sh
+bridge sync --record-undo SOURCE DEST
+bridge sync --two-way --delete --record-undo LEFT RIGHT
+bridge undo --preview SOURCE DEST
+bridge undo SOURCE DEST
+```
+
+Recording keeps protected copies of overwritten bytes and the previous
+last-sync record under the right folder's private `.bridge/log/undo/`
+directory, bound to that ordered pair of folders. Preview lists the inverse
+actions and writes nothing. Undo restores overwritten files, restores files
+and folders a recorded two-way deletion moved to private trash, moves files
+and folders the sync created into private trash instead of discarding them,
+and restores the previous last-sync record (or removes it when the recorded
+sync was the first). The recovery copies are retained, and the undo is
+written to the sync log.
+
+Only the latest recorded sync can be undone, and only while both folders
+still match its verified result. Undo refuses with exit 3 when there is
+nothing recorded to undo, when a later unrecorded sync has superseded the
+recorded one, when any affected path or its peer changed after the sync,
+when a folder the sync created now holds other files, or when the protected
+recovery data is damaged or unsafe. A refused undo changes nothing. Syncs
+run without `--record-undo` cannot be undone. Recording is content-only, so
+it cannot be combined with `--permissions` or `--keep-conflicts`, and the
+destination folder must already exist. Keep a backup as well: this reverses
+one recorded sync, it is not a general history or a power-loss guarantee.
