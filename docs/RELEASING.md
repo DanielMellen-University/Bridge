@@ -131,3 +131,23 @@ Write-Output "Staged Windows archive and checksum: $out"
 Run the checked native CTest suite before packaging and do not substitute
 a Linux cross-build for a native Windows test. The POSIX permission demo
 does not apply on Windows.
+
+## Verify before handing anything to the publisher
+
+1. Confirm the exact reviewed main commit, clean build inputs, and the
+   successful Linux and Windows jobs.
+2. Keep each archive beside its matching `.sha256` file. Recompute the
+   digest independently and compare it to the checksum. Confirm the
+   archive lists only the named release directory, the binary, license,
+   README, changelog, design, backlog, examples and release notes.
+3. Extract each ZIP into a new directory on its target platform. Confirm
+   the extracted binary reports `bridge 1.0.0`. Report the platform you
+   actually ran and any recipe or runtime dependency you did not verify.
+4. Hand the commit SHA, CI results, local asset names, and checksum evidence
+   to the maintainer responsible for publishing. Only the publisher creates
+   the `v1.0.0` tag and GitHub release and uploads the assets. After publishing,
+   verify that the tag resolves to the reviewed commit and the remote
+   assets match the checksums.
+
+Do not include a user folder, sync journal, undo payload, or trash payload
+in the build, the archive, or the release notes.
