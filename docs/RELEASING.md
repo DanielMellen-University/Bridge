@@ -24,3 +24,29 @@ test "$(git -C ../relic-pinned rev-parse HEAD)" = "$pin"
 The release binaries are native; build each archive on its target OS and
 architecture. These commands prepare local candidates only. They do not
 create a tag, a release, or an upload.
+
+## Build and verify Linux amd64
+
+Use an x86-64 Linux runner with a C compiler, CMake 3.20+, and the OpenSSL
+development package. A normal one-way build can succeed without OpenSSL,
+but that build is not the two-way-capable Linux release intended here.
+
+```sh
+set -eu
+test "$(uname -m)" = x86_64
+pin=c0759ada29ecb3720e6f0d2469b5c3791b15d02a
+test "$(git -C ../relic-pinned rev-parse HEAD)" = "$pin"
+cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release \
+    -DRELIC_SOURCE_DIR="$PWD/../relic-pinned"
+cmake --build build-release --config Release --parallel 4
+ctest --test-dir build-release -C Release --output-on-failure
+test "$(./build-release/bridge --version)" = 'bridge 1.0.0'
+BRIDGE="$PWD/build-release/bridge"
+export BRIDGE
+```
+
+Run the shell blocks from [the examples](EXAMPLES.md) in order with that
+binary, including the two-way, conflict, and undo checks. A failed capability
+or synthetic invocation blocks that binary from the release. The Linux
+binary may depend on system libcrypto and libc; record the runtime
+dependencies you actually observed and do not label it a static build.
