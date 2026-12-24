@@ -333,7 +333,9 @@ in shared release files or casually clear them while a sync is active.
 
 ## More
 
-- [DESIGN.md](DESIGN.md) describes the scan, one-way sync and the planned design.
+- [DESIGN.md](DESIGN.md) explains the internals and recovery boundaries.
+- [CHANGELOG.md](CHANGELOG.md) summarizes what changed in 1.0.0.
+- [Release preparation](docs/RELEASING.md) describes building and checking the native release archives.
 - [BACKLOG.md](BACKLOG.md) lists the planned work.
 
 ## License
