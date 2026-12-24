@@ -1,6 +1,10 @@
 # Bridge
 
-Bridge keeps two folders the same. It compares file contents, not dates, keeps both copies when both sides changed a file, and can show planned changes before it applies them.
+Bridge compares two folders by file contents, not dates. Its default one-way
+sync copies source updates without deleting destination-only files. A
+two-way sync stops on divergent edits; explicitly add
+`--two-way --keep-conflicts` to preserve conflicting versions without
+resolving them. Preview shows the plan without applying it.
 
 Bridge is written in [Relic](https://github.com/DanielMellen-University/Relic). It has `scan`, which lists how two folders differ, `sync`, which copies new and changed files from one folder to another, `undo`, which reverses the latest sync recorded for undo, and `log`, which shows the private sync log. `sync --preview` shows what a sync would do without changing anything.
 
@@ -130,7 +134,12 @@ A path that is a file on one side and a folder on the other is shown as a `confl
 
 ## The last-sync record
 
-After each successful sync, Bridge stores a record of what every path looked like on both sides in `DEST/.bridge/last-sync.txt`. The `.bridge` folder at the top of either folder is reserved for Bridge state, case variants included: it is never scanned, compared or copied, so do not keep your own files there. A `.bridge` folder deeper in the tree is ordinary data. The record belongs to the DEST folder and assumes the same SOURCE and DEST pair each time; if you point a different source at the same dest, delete the record first so the next sync starts fresh.
+After each successful sync, Bridge stores a record of what every path looked like on both sides in `DEST/.bridge/last-sync.txt`. The `.bridge` folder at the top of either folder is reserved for Bridge state, case variants included: it is never scanned, compared or copied, so do not keep your own files there. A `.bridge` folder deeper in the tree is ordinary data. This one-way record belongs to DEST and assumes the same SOURCE and DEST
+pair each time. Use a fresh destination when switching sources. If you
+must reuse DEST, back up the destination and preserve this one-way record
+outside the sync roots first. With no sync running, set aside only that
+record to start a new one-way baseline. Do not reset the two-way record,
+journal, or recovery data using this procedure.
 
 The next sync compares both folders against the record and labels each path that moved:
 
@@ -155,7 +164,10 @@ synced: 1 copied, 1 updated, 0 folders created
 
 For the one-way default, the labels are detection only: SOURCE still wins. A file deleted in SOURCE is reported as `deleted-left` and its DEST copy is left alone, and it stays known as a dest-only file instead of looking new on later syncs. A file deleted in DEST is reported as `deleted-right` and restored from SOURCE, never mistaken for a new source file. A DEST edit is reported as `changed-right` or `changed-both` and then overwritten. The separate two-way mode can keep conflicting versions and uses private trash only with explicit `--delete`.
 
-The first sync into a dest has no record to compare against, so it says `first sync: no last-sync record, so deletions cannot be detected yet` and writes the record at the end. Preview shows the same labels and the same first-sync note, and never writes the record. If the record is damaged, sync and preview stop with exit 3, change nothing, and say so; delete `DEST/.bridge/last-sync.txt` to recover, at the cost of one first sync. A sync that stops on a conflict or a failed write does not update the record, so the next sync still compares against the last successful baseline. Ignore rules apply to the record too: ignored paths are not recorded, and a recorded path that later rules skip is dropped rather than reported as deleted.
+The first sync into a dest has no record to compare against, so it says `first sync: no last-sync record, so deletions cannot be detected yet` and writes the record at the end. Preview shows the same labels and the same first-sync note, and never writes the record. If the one-way record is damaged, sync and preview stop with exit 3 and
+change nothing. Save a private copy of `DEST/.bridge/last-sync.txt` outside
+the roots before setting the damaged record aside. The next one-way sync
+will no longer compare against the old baseline. A sync that stops on a conflict or a failed write does not update the record, so the next sync still compares against the last successful baseline. Ignore rules apply to the record too: ignored paths are not recorded, and a recorded path that later rules skip is dropped rather than reported as deleted.
 
 ## Ignore files and folders
 
