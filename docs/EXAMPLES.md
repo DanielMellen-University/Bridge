@@ -259,3 +259,24 @@ test "$(cat "$right/note.txt")" = 'keep my edit'
 
 Do not delete recovery metadata to force an inverse. Back up and reconcile
 the live files by hand instead.
+
+## Undo an explicitly recorded two-way deletion
+
+Undo restores the surviving peer's pre-sync contents. It does not recreate
+the copy the operator removed before starting that sync.
+
+```sh
+left="$demo/two-undo-left"
+right="$demo/two-undo-right"
+mkdir "$left" "$right"
+printf '%s\n' 'restore this peer' > "$left/note.txt"
+"$BRIDGE" sync --two-way "$left" "$right"
+rm "$left/note.txt"
+"$BRIDGE" sync --two-way --delete --record-undo "$left" "$right"
+test ! -e "$right/note.txt"
+"$BRIDGE" undo --preview "$left" "$right"
+test ! -e "$right/note.txt"
+"$BRIDGE" undo "$left" "$right"
+test "$(cat "$right/note.txt")" = 'restore this peer'
+test ! -e "$left/note.txt"
+```
