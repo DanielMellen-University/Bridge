@@ -30,6 +30,20 @@ The binary is normally `build/bridge` on Linux or
 `./build/bridge --version` or `& .\build\Release\bridge.exe --version`
 in PowerShell. The expected release version is `bridge 1.0.0`.
 
+## Try Bridge safely
+
+Start with the [guided examples](docs/EXAMPLES.md), which create disposable
+folders and demonstrate preview, one-way and two-way sync, conflict
+preservation and undo. For your own folders, keep a separate backup and
+preview first. One-way sync can replace a different destination file
+with the source bytes. It is not equivalent to maintaining a versioned
+backup or a read-only mirror.
+
+Use the same pair and order for stateful operations. If changing to a
+different source, start with a fresh destination or preserve the previous
+pair and its state separately. Do not treat a one-way history as a complete
+two-way baseline.
+
 ## Command reference
 
 | Command | Options and effect |
