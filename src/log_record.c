@@ -50,9 +50,13 @@ int bridge_log_record_ok(const char *bytes, size_t size) {
     if (!next(&l, &at, end)) return 0;
     int two_way = matches(l, "mode two-way");
     int conflicts = matches(l, "mode two-way-conflicts");
-    if (!(two_way || conflicts || matches(l, "mode content") || matches(l, "mode permissions"))) return 0;
+    int undo = matches(l, "mode undo");
+    if (!(two_way || conflicts || undo || matches(l, "mode content") || matches(l, "mode permissions"))) return 0;
     if (!next(&l, &at, end)) return 0;
-    if (conflicts) {
+    if (undo) {
+        if (!(matches(l, "outcome undone") || matches(l, "outcome incomplete") ||
+              matches(l, "outcome verify-error") || matches(l, "outcome baseline-error"))) return 0;
+    } else if (conflicts) {
         if (!(matches(l, "outcome conflict-kept") || matches(l, "outcome incomplete") ||
               matches(l, "outcome verify-error"))) return 0;
     } else if (!(matches(l, "outcome complete") || matches(l, "outcome incomplete") ||
@@ -61,7 +65,10 @@ int bridge_log_record_ok(const char *bytes, size_t size) {
     while (next(&l, &at, end)) {
         if (consume(&l, "end ")) return at == end && counted(l, count);
         if (!consume(&l, "change ") || ++count > BRIDGE_LOG_ACTION_LIMIT) return 0;
-        if (conflicts) {
+        if (undo) {
+            if (!consume(&l, "restore-left ") && !consume(&l, "restore-right ") &&
+                !consume(&l, "retire-left ") && !consume(&l, "retire-right ")) return 0;
+        } else if (conflicts) {
             if (!consume(&l, "archive-left ") && !consume(&l, "archive-right ")) return 0;
         } else if (two_way) {
             if (!consume(&l, "to-left ") && !consume(&l, "to-right ") &&

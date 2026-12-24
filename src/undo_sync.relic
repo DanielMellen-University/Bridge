@@ -1,6 +1,7 @@
 # Undo starts only from the latest committed history for the exact
 # selected roots. Validation and preview never modify the live trees.
 use atomic
+use journal
 use std/strings
 use two_way_io
 use two_way_plan
@@ -160,20 +161,51 @@ fun restore_baseline(prepared)
     if result != "ok" or undo_store.baseline(prepared.right, mode) != prepared.before
         fail("undo could not verify restoration of the prior last-sync metadata")
 
+fun append_journal(prepared, outcome, completed)
+    return journal.append_entry(prepared.left, prepared.right, false, outcome, completed, false, false, true)
+
+fun check_journal_budget(prepared)
+    let cap = 256 + len(journal.escape(prepared.left)) + len(journal.escape(prepared.right))
+    for row in prepared.manifest.rows
+        cap = cap + 24 + len(journal.escape(row.path))
+        if cap > 262144
+            fail("undo plan exceeds the bounded private operation log")
+
 fun apply(prepared)
-    let pending = undo_store.transition(prepared.right, prepared.head, "pending", prepared.manifest.attempt)
+    check_journal_budget(prepared)
+    let attempt = prepared.manifest.attempt
+    let pending = undo_store.transition(prepared.right, prepared.head, "pending", attempt)
+    let completed = []
     let rows = prepared.manifest.rows
-    let i = len(rows) - 1
-    while i >= 0
-        reverse_one(prepared, rows[i], i, pending)
-        i = i - 1
-    for row in rows
-        let root = undo_record.roots_root(prepared.left, prepared.right, row.side)
-        if not two_way_plan.same(row.before, undo_record.inspect(root, row.path).image)
-            fail("could not verify the restored path " + two_way_record.show_path(row.path))
-    check_application(prepared, pending)
-    restore_baseline(prepared)
-    undo_store.transition(prepared.right, pending, "used", prepared.manifest.attempt)
+    let outcome = "incomplete"
+    try
+        let i = len(rows) - 1
+        while i >= 0
+            let row = rows[i]
+            reverse_one(prepared, row, i, pending)
+            let action = "restore-"
+            if row.before.kind == "absent"
+                action = "retire-"
+            append(completed, {kind: action + row.side, path: row.path})
+            i = i - 1
+        outcome = "verify-error"
+        check_application(prepared, pending)
+        for row in rows
+            let root = undo_record.roots_root(prepared.left, prepared.right, row.side)
+            let live = undo_record.inspect(root, row.path)
+            if not two_way_plan.same(row.before, live.image)
+                fail("restoration could not be verified at " + two_way_record.show_path(row.path))
+        outcome = "baseline-error"
+        restore_baseline(prepared)
+    catch e
+        let issue = append_journal(prepared, outcome, completed)
+        if issue != ""
+            eprint("bridge: incomplete undo journal could not be confirmed: " + issue)
+        fail(e.message + "; undo history remains incomplete, no automatic retry")
+    let issue = append_journal(prepared, "undone", completed)
+    if issue != ""
+        fail("undo results were restored, but the private undo journal could not be confirmed: " + issue)
+    undo_store.transition(prepared.right, pending, "used", attempt)
     print("undid the latest recorded sync; protected recovery was retained")
     return 0
 
