@@ -12,4 +12,4 @@
 10. Sync ordinary file permissions where supported with an opt-in flag. Done.
 11. Private append-only operation log for completed and controlled incomplete syncs (done, #8).
 12. Undo command that reverses the last sync recorded with --record-undo (done, #12).
-13. Release v1.0.0 with docs and examples.
+13. Release v1.0.0 with docs and examples: preparation (done, #13); publishing is separate.
