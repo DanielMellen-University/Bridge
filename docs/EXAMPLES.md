@@ -238,3 +238,24 @@ expect_exit 3 "$BRIDGE" undo "$left" "$right"
 ```
 
 The second attempt refuses because the latest record has been used.
+
+## Keep a later edit instead of forcing undo
+
+An affected path edited after sync invalidates the inverse plan. The
+example separately checks the exit status and the saved later bytes.
+
+```sh
+left="$demo/stale-undo-left"
+right="$demo/stale-undo-right"
+mkdir "$left" "$right"
+printf '%s\n' 'forward bytes' > "$left/note.txt"
+printf '%s\n' 'old bytes' > "$right/note.txt"
+"$BRIDGE" sync --record-undo "$left" "$right"
+printf '%s\n' 'keep my edit' > "$right/note.txt"
+expect_exit 3 "$BRIDGE" undo --preview "$left" "$right"
+expect_exit 3 "$BRIDGE" undo "$left" "$right"
+test "$(cat "$right/note.txt")" = 'keep my edit'
+```
+
+Do not delete recovery metadata to force an inverse. Back up and reconcile
+the live files by hand instead.
