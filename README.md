@@ -6,7 +6,11 @@ Bridge is written in [Relic](https://github.com/DanielMellen-University/Relic). 
 
 ## Build
 
-Needs CMake 3.16 or newer and a C compiler (gcc, clang or MSVC). The build fetches Relic at a pinned commit, so git and network access are needed unless you point it at a Relic checkout.
+Use CMake 3.20 or newer for the commands below, a C compiler (GCC, Clang or
+MSVC), and Git. By default CMake fetches Relic at the commit pinned in
+[CMakeLists.txt](CMakeLists.txt). On Linux, install OpenSSL development
+headers and libcrypto to enable two-way sync. Windows uses its system
+cryptographic provider. See [limits](#limits) before choosing a platform.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -14,13 +18,17 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-To use a Relic checkout you already have:
+For a network-free configure, point CMake at an existing checkout of Relic
+at the pinned commit, `c0759ada29ecb3720e6f0d2469b5c3791b15d02a`:
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DRELIC_SOURCE_DIR=/path/to/Relic
 ```
 
-The program is `build/bridge` (`build\Release\bridge.exe` with Visual Studio).
+The binary is normally `build/bridge` on Linux or
+`build/Release/bridge.exe` with Visual Studio. Check it with
+`./build/bridge --version` or `& .\build\Release\bridge.exe --version`
+in PowerShell. The expected release version is `bridge 1.0.0`.
 
 ## Scan two folders
 
