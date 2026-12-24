@@ -12,6 +12,9 @@ use undo_manifest
 use undo_plan
 use undo_record
 use undo_store
+use undo_io
+use two_way_trash
+use two_way_state
 
 fun expected_record(root, manifest)
     let after = two_way_io.read(root, undo_store.artifact(manifest.attempt, ".after-record"), true)
@@ -114,6 +117,66 @@ fun show(prepared)
         i = i - 1
     print("restore previous " + prepared.manifest.mode + " last-sync record")
 
+fun check_application(prepared, pending)
+    two_way_verify.pair(prepared.left, prepared.right, prepared.manifest.pair)
+    if undo_store.read_head(prepared.right).text != pending or undo_store.baseline(prepared.right, prepared.manifest.mode) != prepared.after
+        fail("undo history or last-sync metadata changed during application")
+
+fun reverse_one(prepared, row, index, pending)
+    check_application(prepared, pending)
+    let root = undo_record.roots_root(prepared.left, prepared.right, row.side)
+    let current = verify_post(root, row)
+    let kind = undo_plan.inverse(row.before, row.after)
+    if kind == "retire-created" or kind == "retire-directory"
+        if kind == "retire-directory" and len(two_way_io.list(root, row.path)) != 0
+            fail("created directory is no longer empty during undo")
+        let recovery = two_way_trash.archive(root, row.path, row.after, current)
+        check_application(prepared, pending)
+        verify_post(root, row)
+        two_way_trash.retire(root, row.path, current, recovery)
+        print("undo trash " + row.side + " " + two_way_record.show_path(row.path) + " -> " + recovery.receipt)
+        return
+    if kind == "recreate-directory"
+        preimage(prepared.right, root, prepared.manifest, row, index)
+        atomic.mkdir(root, row.path)
+        return
+    let contents = preimage(prepared.right, root, prepared.manifest, row, index)
+    verify_post(root, row)
+    let status = two_way_io.write(root, row.path, contents, current)
+    if status != "ok"
+        fail("undo publication returned " + status + " at " + two_way_record.show_path(row.path))
+
+fun restore_baseline(prepared)
+    let mode = prepared.manifest.mode
+    let path = undo_store.baseline_path(mode)
+    let result = ""
+    if prepared.before == none
+        let escrow = undo_store.artifact(prepared.manifest.attempt, ".after-record")
+        result = undo_io.retire_baseline(prepared.right, path, escrow, prepared.after)
+    else if mode == "two-way"
+        result = two_way_state.publish(prepared.right, prepared.before, prepared.after)
+    else
+        result = two_way_io.write(prepared.right, path, prepared.before, prepared.after)
+    if result != "ok" or undo_store.baseline(prepared.right, mode) != prepared.before
+        fail("undo could not verify restoration of the prior last-sync metadata")
+
+fun apply(prepared)
+    let pending = undo_store.transition(prepared.right, prepared.head, "pending", prepared.manifest.attempt)
+    let rows = prepared.manifest.rows
+    let i = len(rows) - 1
+    while i >= 0
+        reverse_one(prepared, rows[i], i, pending)
+        i = i - 1
+    for row in rows
+        let root = undo_record.roots_root(prepared.left, prepared.right, row.side)
+        if not two_way_plan.same(row.before, undo_record.inspect(root, row.path).image)
+            fail("could not verify the restored path " + two_way_record.show_path(row.path))
+    check_application(prepared, pending)
+    restore_baseline(prepared)
+    undo_store.transition(prepared.right, pending, "used", prepared.manifest.attempt)
+    print("undid the latest recorded sync; protected recovery was retained")
+    return 0
+
 fun run(left, right, preview)
     try
         let prepared = prepare(left, right)
@@ -121,8 +184,7 @@ fun run(left, right, preview)
         if preview
             print("preview: " + str(len(prepared.manifest.rows)) + " undo actions; nothing was written")
             return 0
-        eprint("bridge: undo writes are not available in this checkpoint; use --preview")
-        return 3
+        return apply(prepared)
     catch e
         eprint("bridge: undo stopped: " + e.message)
         return 3
