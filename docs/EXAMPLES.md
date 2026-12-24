@@ -119,3 +119,23 @@ cmp "$left/keep.txt" "$right/keep.txt"
 test ! -e "$right/cache"
 test ! -e "$right/skip.tmp"
 ```
+
+## Copy ordinary file modes (supported POSIX builds)
+
+Run this example on a supported POSIX build, not a Windows runner. The
+contents are already equal, so only the destination's ordinary mode changes.
+
+```sh
+left="$demo/modes-left"
+right="$demo/modes-right"
+mkdir "$left" "$right"
+printf '%s\n' 'same bytes' > "$left/script.txt"
+cp "$left/script.txt" "$right/script.txt"
+chmod 0640 "$left/script.txt"
+chmod 0600 "$right/script.txt"
+expect_exit 1 "$BRIDGE" scan --permissions "$left" "$right"
+"$BRIDGE" sync --preview --permissions "$left" "$right"
+"$BRIDGE" sync --permissions "$left" "$right"
+"$BRIDGE" scan --permissions "$left" "$right"
+cmp "$left/script.txt" "$right/script.txt"
+```
