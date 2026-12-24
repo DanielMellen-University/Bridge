@@ -139,3 +139,26 @@ expect_exit 1 "$BRIDGE" scan --permissions "$left" "$right"
 "$BRIDGE" scan --permissions "$left" "$right"
 cmp "$left/script.txt" "$right/script.txt"
 ```
+
+## Reconcile two folders
+
+The remaining two-way examples need a build with a supported digest
+provider. Both folders must already exist and must remain in the same order
+on every invocation.
+
+```sh
+left="$demo/two-way-left"
+right="$demo/two-way-right"
+mkdir "$left" "$right"
+printf '%s\n' 'left file' > "$left/from-left.txt"
+printf '%s\n' 'right file' > "$right/from-right.txt"
+"$BRIDGE" sync --two-way --preview "$left" "$right"
+test ! -e "$right/.bridge"
+"$BRIDGE" sync --two-way "$left" "$right"
+cmp "$left/from-left.txt" "$right/from-left.txt"
+cmp "$left/from-right.txt" "$right/from-right.txt"
+printf '%s\n' 'right revision' > "$right/from-left.txt"
+"$BRIDGE" sync --two-way "$left" "$right"
+cmp "$left/from-left.txt" "$right/from-left.txt"
+"$BRIDGE" scan "$left" "$right"
+```
