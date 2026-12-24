@@ -45,3 +45,20 @@ test ! -e "$right/.bridge"
 
 The report lists `changed` for `note.txt`. Use the exit status to distinguish
 a difference (1) from an unreadable path (3).
+
+## Preview a new destination
+
+The destination does not have to exist for one-way preview. It is not
+created by either spelling of the preview option.
+
+```sh
+left="$demo/preview-left"
+right="$demo/preview-right"
+mkdir "$left"
+printf '%s\n' 'example only' > "$left/plan.txt"
+"$BRIDGE" sync --preview "$left" "$right"
+"$BRIDGE" sync --dry-run "$left" "$right"
+test ! -e "$right"
+```
+
+Review the planned copies and updates before you drop the preview flag.
