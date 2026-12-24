@@ -30,6 +30,22 @@ The binary is normally `build/bridge` on Linux or
 `./build/bridge --version` or `& .\build\Release\bridge.exe --version`
 in PowerShell. The expected release version is `bridge 1.0.0`.
 
+## Command reference
+
+| Command | Options and effect |
+|---|---|
+| `scan LEFT RIGHT` | Read-only comparison. Accepts `--permissions`, repeated `--ignore PATTERN` and repeated `--ignore-file FILE` before the folders. |
+| `sync SOURCE DEST` | Copy and update one way. Accepts the same ignore and permission options as scan; `--preview` or `--dry-run` prints the plan only. |
+| `sync --two-way LEFT RIGHT` | Reconcile a fixed pair using the previous successful baseline. Content-only; accepts ignore options and preview. Opt in to either `--delete` or `--keep-conflicts`, not both. |
+| `sync --record-undo SOURCE DEST` | Retain recovery for an applied content-only sync into an existing destination. Can be combined with `--two-way` and its optional `--delete`, but not `--permissions` or `--keep-conflicts`. |
+| `undo SOURCE DEST` | Reverse the latest recorded sync for the same ordered pair. `--preview` or `--dry-run` lists the inverse without applying it. |
+| `log DEST` | Show the newest 20 private journal entries. `--limit COUNT` (1–100) comes before the folder. |
+| `--help`, `-h`, `help` | Print command help. No command also prints help. |
+| `--version`, `version` | Print the binary version. |
+
+Quote paths with spaces in your shell. Put all options before the folder
+names and use `--` before a folder beginning with a dash.
+
 ## Scan two folders
 
 ```sh
