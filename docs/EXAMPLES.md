@@ -280,3 +280,22 @@ test ! -e "$right/note.txt"
 test "$(cat "$right/note.txt")" = 'restore this peer'
 test ! -e "$left/note.txt"
 ```
+
+## View recent operations
+
+The journal records confirmed operations, not copied contents. Paths in
+the log can still be sensitive. This checks a journal produced by the
+preceding synthetic undo.
+
+```sh
+"$BRIDGE" log --limit 1 "$right" > "$demo/latest.log"
+grep -F 'mode undo' "$demo/latest.log"
+grep -F 'outcome undone' "$demo/latest.log"
+if grep -F 'restore this peer' "$demo/latest.log"; then
+    printf '%s\n' 'The journal should not contain payload bytes.' >&2
+    exit 1
+fi
+```
+
+Preview and scan are not journaled. An interrupted run can finish some
+writes before it has a chance to append a record.
