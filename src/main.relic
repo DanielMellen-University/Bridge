@@ -18,7 +18,7 @@ use std/lists
 use std/strings
 use std/files
 
-let VERSION = "0.1.0"
+let VERSION = "1.0.0"
 
 let USAGE = "usage: bridge scan [--permissions] [--ignore PATTERN] [--ignore-file FILE] LEFT RIGHT\n       bridge sync [--preview] [--record-undo] [--two-way [--delete | --keep-conflicts]] [--permissions] [--ignore PATTERN] [--ignore-file FILE] SOURCE DEST\n       bridge undo [--preview] SOURCE DEST\n       bridge log [--limit COUNT] DEST\n       bridge --help\n       bridge --version"
 

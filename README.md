@@ -1,12 +1,20 @@
 # Bridge
 
-Bridge keeps two folders the same. It compares file contents, not dates, keeps both copies when both sides changed a file, and can show planned changes before it applies them.
+Bridge compares two folders by file contents, not dates. Its default one-way
+sync copies source updates without deleting destination-only files. A
+two-way sync stops on divergent edits; explicitly add
+`--two-way --keep-conflicts` to preserve conflicting versions without
+resolving them. Preview shows the plan without applying it.
 
 Bridge is written in [Relic](https://github.com/DanielMellen-University/Relic). It has `scan`, which lists how two folders differ, `sync`, which copies new and changed files from one folder to another, `undo`, which reverses the latest sync recorded for undo, and `log`, which shows the private sync log. `sync --preview` shows what a sync would do without changing anything.
 
 ## Build
 
-Needs CMake 3.16 or newer and a C compiler (gcc, clang or MSVC). The build fetches Relic at a pinned commit, so git and network access are needed unless you point it at a Relic checkout.
+Use CMake 3.20 or newer for the commands below, a C compiler (GCC, Clang or
+MSVC), and Git. By default CMake fetches Relic at the commit pinned in
+[CMakeLists.txt](CMakeLists.txt). On Linux, install OpenSSL development
+headers and libcrypto to enable two-way sync. Windows uses its system
+cryptographic provider. See [limits](#limits) before choosing a platform.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -14,13 +22,47 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-To use a Relic checkout you already have:
+For a network-free configure, point CMake at an existing checkout of Relic
+at the pinned commit, `c0759ada29ecb3720e6f0d2469b5c3791b15d02a`:
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DRELIC_SOURCE_DIR=/path/to/Relic
 ```
 
-The program is `build/bridge` (`build\Release\bridge.exe` with Visual Studio).
+The binary is normally `build/bridge` on Linux or
+`build/Release/bridge.exe` with Visual Studio. Check it with
+`./build/bridge --version` or `& .\build\Release\bridge.exe --version`
+in PowerShell. The expected release version is `bridge 1.0.0`.
+
+## Try Bridge safely
+
+Start with the [guided examples](docs/EXAMPLES.md), which create disposable
+folders and demonstrate preview, one-way and two-way sync, conflict
+preservation and undo. For your own folders, keep a separate backup and
+preview first. One-way sync can replace a different destination file
+with the source bytes. It is not equivalent to maintaining a versioned
+backup or a read-only mirror.
+
+Use the same pair and order for stateful operations. If changing to a
+different source, start with a fresh destination or preserve the previous
+pair and its state separately. Do not treat a one-way history as a complete
+two-way baseline.
+
+## Command reference
+
+| Command | Options and effect |
+|---|---|
+| `scan LEFT RIGHT` | Read-only comparison. Accepts `--permissions`, repeated `--ignore PATTERN` and repeated `--ignore-file FILE` before the folders. |
+| `sync SOURCE DEST` | Copy and update one way. Accepts the same ignore and permission options as scan; `--preview` or `--dry-run` prints the plan only. |
+| `sync --two-way LEFT RIGHT` | Reconcile a fixed pair using the previous successful baseline. Content-only; accepts ignore options and preview. Opt in to either `--delete` or `--keep-conflicts`, not both. |
+| `sync --record-undo SOURCE DEST` | Retain recovery for an applied content-only sync into an existing destination. Can be combined with `--two-way` and its optional `--delete`, but not `--permissions` or `--keep-conflicts`. |
+| `undo SOURCE DEST` | Reverse the latest recorded sync for the same ordered pair. `--preview` or `--dry-run` lists the inverse without applying it. |
+| `log DEST` | Show the newest 20 private journal entries. `--limit COUNT` (1–100) comes before the folder. |
+| `--help`, `-h`, `help` | Print command help. No command also prints help. |
+| `--version`, `version` | Print the binary version. |
+
+Quote paths with spaces in your shell. Put all options before the folder
+names and use `--` before a folder beginning with a dash.
 
 ## Scan two folders
 
@@ -92,7 +134,12 @@ A path that is a file on one side and a folder on the other is shown as a `confl
 
 ## The last-sync record
 
-After each successful sync, Bridge stores a record of what every path looked like on both sides in `DEST/.bridge/last-sync.txt`. The `.bridge` folder at the top of either folder is reserved for Bridge state, case variants included: it is never scanned, compared or copied, so do not keep your own files there. A `.bridge` folder deeper in the tree is ordinary data. The record belongs to the DEST folder and assumes the same SOURCE and DEST pair each time; if you point a different source at the same dest, delete the record first so the next sync starts fresh.
+After each successful sync, Bridge stores a record of what every path looked like on both sides in `DEST/.bridge/last-sync.txt`. The `.bridge` folder at the top of either folder is reserved for Bridge state, case variants included: it is never scanned, compared or copied, so do not keep your own files there. A `.bridge` folder deeper in the tree is ordinary data. This one-way record belongs to DEST and assumes the same SOURCE and DEST
+pair each time. Use a fresh destination when switching sources. If you
+must reuse DEST, back up the destination and preserve this one-way record
+outside the sync roots first. With no sync running, set aside only that
+record to start a new one-way baseline. Do not reset the two-way record,
+journal, or recovery data using this procedure.
 
 The next sync compares both folders against the record and labels each path that moved:
 
@@ -117,7 +164,10 @@ synced: 1 copied, 1 updated, 0 folders created
 
 For the one-way default, the labels are detection only: SOURCE still wins. A file deleted in SOURCE is reported as `deleted-left` and its DEST copy is left alone, and it stays known as a dest-only file instead of looking new on later syncs. A file deleted in DEST is reported as `deleted-right` and restored from SOURCE, never mistaken for a new source file. A DEST edit is reported as `changed-right` or `changed-both` and then overwritten. The separate two-way mode can keep conflicting versions and uses private trash only with explicit `--delete`.
 
-The first sync into a dest has no record to compare against, so it says `first sync: no last-sync record, so deletions cannot be detected yet` and writes the record at the end. Preview shows the same labels and the same first-sync note, and never writes the record. If the record is damaged, sync and preview stop with exit 3, change nothing, and say so; delete `DEST/.bridge/last-sync.txt` to recover, at the cost of one first sync. A sync that stops on a conflict or a failed write does not update the record, so the next sync still compares against the last successful baseline. Ignore rules apply to the record too: ignored paths are not recorded, and a recorded path that later rules skip is dropped rather than reported as deleted.
+The first sync into a dest has no record to compare against, so it says `first sync: no last-sync record, so deletions cannot be detected yet` and writes the record at the end. Preview shows the same labels and the same first-sync note, and never writes the record. If the one-way record is damaged, sync and preview stop with exit 3 and
+change nothing. Save a private copy of `DEST/.bridge/last-sync.txt` outside
+the roots before setting the damaged record aside. The next one-way sync
+will no longer compare against the old baseline. A sync that stops on a conflict or a failed write does not update the record, so the next sync still compares against the last successful baseline. Ignore rules apply to the record too: ignored paths are not recorded, and a recorded path that later rules skip is dropped rather than reported as deleted.
 
 ## Ignore files and folders
 
@@ -280,9 +330,24 @@ bridge scan -- -left -right
 - Every file is read whole to compare it, and sync reads every file on both sides to fingerprint it for the last-sync record.
 - A top-level `.bridge` folder in either folder is reserved for Bridge state and is skipped.
 
+On Linux and Windows, the release verification uses native builds. On
+other platforms, do not infer support for private state, atomic replacement
+or permissions from a successful compile; filesystem capabilities also
+matter. In particular, two-way sync requires an available system/provider
+digest and refuses if it cannot validate its baseline.
+
+One-way and two-way state have different purposes:
+`.bridge/last-sync.txt` is the one-way comparison record;
+`.bridge/log/two-way-last-sync.txt` binds two-way sync to the original
+ordered pair. The private log, conflict copies, trash and undo records
+may contain sensitive names or saved bytes. Do not put those directories
+in shared release files or casually clear them while a sync is active.
+
 ## More
 
-- [DESIGN.md](DESIGN.md) describes the scan, one-way sync and the planned design.
+- [DESIGN.md](DESIGN.md) explains the internals and recovery boundaries.
+- [CHANGELOG.md](CHANGELOG.md) summarizes what changed in 1.0.0.
+- [Release preparation](docs/RELEASING.md) describes building and checking the native release archives.
 - [BACKLOG.md](BACKLOG.md) lists the planned work.
 
 ## License
