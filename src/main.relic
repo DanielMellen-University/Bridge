@@ -164,11 +164,9 @@ fun run_sync(rest)
     if args.record_undo and options.wants_modes
         usage_error("--record-undo supports content-only sync, not --permissions")
     if args.two_way
-        if args.record_undo
-            usage_error("two-way undo recording is not available in this checkpoint")
         if options.wants_modes
             usage_error("--permissions is not supported with --two-way")
-        let result = two_way.run(args.source, args.dest, options.rules, args.preview, args.delete, args.keep_conflicts)
+        let result = two_way.run(args.source, args.dest, options.rules, args.preview, args.delete, args.keep_conflicts, args.record_undo)
         if result != 0
             os.exit(result)
         return
