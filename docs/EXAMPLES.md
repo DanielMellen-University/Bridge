@@ -62,3 +62,25 @@ test ! -e "$right"
 ```
 
 Review the planned copies and updates before you drop the preview flag.
+
+## Copy and update one way
+
+One-way sync treats the source as authoritative for matching names, but
+leaves destination-only files in place. It never copies back to the source.
+
+```sh
+left="$demo/one-way-left"
+right="$demo/one-way-right"
+mkdir "$left" "$right" "$left/empty"
+printf '%s\n' 'incoming revision' > "$left/shared.txt"
+printf '%s\n' 'previous destination' > "$right/shared.txt"
+printf '%s\n' 'keep this' > "$right/local.txt"
+"$BRIDGE" sync --preview "$left" "$right"
+test "$(cat "$right/shared.txt")" = 'previous destination'
+"$BRIDGE" sync "$left" "$right"
+cmp "$left/shared.txt" "$right/shared.txt"
+test -d "$right/empty"
+test "$(cat "$right/local.txt")" = 'keep this'
+test ! -e "$left/local.txt"
+test -f "$right/.bridge/last-sync.txt"
+```
