@@ -84,3 +84,17 @@ test "$(cat "$right/local.txt")" = 'keep this'
 test ! -e "$left/local.txt"
 test -f "$right/.bridge/last-sync.txt"
 ```
+
+## Read a one-way deletion report
+
+Use the pair from the previous example. Removing a source file makes it a
+reported deletion, not a request to delete the destination copy.
+
+```sh
+rm "$left/shared.txt"
+"$BRIDGE" sync --preview "$left" "$right"
+"$BRIDGE" sync "$left" "$right"
+test "$(cat "$right/shared.txt")" = 'incoming revision'
+```
+
+The report identifies the source deletion. The destination remains intact.
