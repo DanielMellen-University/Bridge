@@ -162,3 +162,26 @@ printf '%s\n' 'right revision' > "$right/from-left.txt"
 cmp "$left/from-left.txt" "$right/from-left.txt"
 "$BRIDGE" scan "$left" "$right"
 ```
+
+## Propagate a recorded deletion to private trash
+
+Continue with the ordered pair above. Preview checks without moving the
+surviving copy. The applied command saves its bytes and path before retiring
+the live copy.
+
+```sh
+rm "$left/from-left.txt"
+"$BRIDGE" sync --two-way --delete --preview "$left" "$right"
+test -f "$right/from-left.txt"
+test ! -e "$right/.bridge/log/trash"
+"$BRIDGE" sync --two-way --delete "$left" "$right"
+test ! -e "$right/from-left.txt"
+set -- "$right"/.bridge/log/trash/*.payload
+test "$#" -eq 1
+test "$(cat "$1")" = 'right revision'
+test -f "${1%.payload}.path"
+```
+
+The paired receipt and payload remain private in the folder where Bridge
+retired the file. See [trash recovery](../README.md#recoverable-trash-for-explicit-two-way-deletions)
+before attempting a manual restore.
