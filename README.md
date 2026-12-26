@@ -1,12 +1,32 @@
 # Bridge
 
-Bridge compares two folders by file contents, not dates. Its default one-way
-sync copies source updates without deleting destination-only files. A
-two-way sync stops on divergent edits; explicitly add
-`--two-way --keep-conflicts` to preserve conflicting versions without
-resolving them. Preview shows the plan without applying it.
+[![CI](https://github.com/DanielMellen-University/Bridge/actions/workflows/ci.yml/badge.svg)](https://github.com/DanielMellen-University/Bridge/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Bridge is written in [Relic](https://github.com/DanielMellen-University/Relic). It has `scan`, which lists how two folders differ, `sync`, which copies new and changed files from one folder to another, `undo`, which reverses the latest sync recorded for undo, and `log`, which shows the private sync log. `sync --preview` shows what a sync would do without changing anything.
+Bridge keeps two folders in step by comparing file contents, not dates.
+Touching a file does not make it look changed, and a file copied with an
+old timestamp does not look current. The default sync is one way: it
+copies new and changed files from a source folder to a destination and
+leaves destination-only files alone. Nothing is deleted unless you ask
+for the explicit two-way delete mode, and even then the removed copy goes
+to private trash first.
+
+The interesting part is what Bridge refuses to guess. A preview shows the
+exact plan before anything moves. Two-way sync compares both folders
+against the last successful sync, so it can tell which side changed; if
+both sides changed the same file, it stops instead of picking a winner.
+You can keep both conflicting versions, record a sync so it can be undone
+once, and read a private log of what each sync actually did.
+
+Bridge is written in [Relic](https://github.com/DanielMellen-University/Relic),
+a small programming language built from scratch in the same portfolio,
+with a native C layer for the filesystem work that needs care: staged
+atomic replacement, private state folders, trash, conflict copies, and
+undo records. The commands are `scan` (list how two folders differ),
+`sync` (copy one way, or reconcile both ways with `--two-way`), `undo`
+(reverse the latest sync recorded with `--record-undo`), and `log` (show
+the private sync journal). `sync --preview` prints the plan and changes
+nothing.
 
 ## Build
 
