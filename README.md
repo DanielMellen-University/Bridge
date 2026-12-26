@@ -592,10 +592,19 @@ recreate.
 
 ## Limits
 
+Bridge is a folder sync tool, not a backup, not a version history, and
+not a live watcher. It runs when you run it, compares bytes, and copies.
+Old versions survive only where a mode explicitly keeps them: conflict
+copies, trash payloads, and undo records. If both folders are lost, or a
+bad edit is synced everywhere, Bridge has nothing older to offer.
+
 - In content-only mode, symbolic links are followed. A link to a folder is scanned as that folder. A broken link stops the scan with exit 3.
-- Modification times are not compared. Ordinary file permissions are compared only with --permissions on supported builds.
-- Every file is read whole to compare it, and sync reads every file on both sides to fingerprint it for the last-sync record.
+- Modification times are not compared. Ordinary file permissions are compared only with --permissions on supported builds. Directory permissions, ownership, and ACLs are not copied.
+- Every file is read whole to compare it, and sync reads every file on both sides to fingerprint it for the last-sync record. Very large files cost memory and time on every run.
+- Two-way sync bounds each file snapshot at 64 MiB, and one invocation adds at most 1 GiB of new conflict copies or recoverable trash contents. Path count, depth, and record size are bounded too.
 - A top-level `.bridge` folder in either folder is reserved for Bridge state and is skipped.
+- One writer at a time: do not run overlapping syncs on the same pair, and do not edit either folder while a sync is applying its plan.
+- Recovery is per file, not a whole-sync transaction and not a power-loss guarantee. An interrupted sync can leave some files updated and some not; rerun the same command to finish.
 
 On Linux and Windows, the release verification uses native builds. On
 other platforms, do not infer support for private state, atomic replacement
