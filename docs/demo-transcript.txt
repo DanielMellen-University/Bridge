@@ -1,0 +1,39 @@
+Bridge demo, recorded from the real binary on synthetic folders.
+Folders: left/ and right/ in a fresh temporary directory.
+left/notes/trip.txt says 'Pack the camera.', right/notes/trip.txt
+says 'Pack light.', left/notes/new.txt is new, and right/keep.txt
+exists only in the destination.
+
+$ bridge --version
+bridge 1.0.0
+[exit 0]
+
+$ bridge scan left right
+right-only    keep.txt
+left-only     notes/new.txt
+changed       notes/trip.txt
+3 differences: 1 only in left, 1 only in right, 1 changed, 0 type changed
+[exit 1]
+
+$ bridge sync --preview left right
+first sync: no last-sync record, so deletions cannot be detected yet
+copy          notes/new.txt
+update        notes/trip.txt
+preview: 1 to copy, 1 to update, 0 folders to create (nothing changed)
+[exit 0]
+
+$ bridge sync left right
+first sync: no last-sync record, so deletions cannot be detected yet
+copy          notes/new.txt
+update        notes/trip.txt
+synced: 1 copied, 1 updated, 0 folders created
+[exit 0]
+
+$ cat right/keep.txt
+Destination-only file. One-way sync leaves it alone.
+[exit 0]
+
+$ bridge scan left right
+right-only    keep.txt
+1 difference: 0 only in left, 1 only in right, 0 changed, 0 type changed
+[exit 1]
