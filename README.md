@@ -47,19 +47,43 @@ Defaults are conservative on purpose: one-way sync never deletes,
 two-way sync never resolves a conflict for you, and every destructive
 step is a separate flag you have to type.
 
-## Build
+## Quick start
 
-Use CMake 3.20 or newer for the commands below, a C compiler (GCC, Clang or
-MSVC), and Git. By default CMake fetches Relic at the commit pinned in
-[CMakeLists.txt](CMakeLists.txt). On Linux, install OpenSSL development
-headers and libcrypto to enable two-way sync. Windows uses its system
-cryptographic provider. See [limits](#limits) before choosing a platform.
+You need CMake 3.20 or newer, a C compiler (GCC, Clang, or MSVC), and
+Git. On Linux, install the OpenSSL development headers and libcrypto if
+you want two-way sync; without them one-way sync still builds and
+two-way sync refuses to run. Windows uses its system cryptographic
+provider. See [limits](#limits) before choosing a platform.
 
 ```sh
+git clone https://github.com/DanielMellen-University/Bridge.git
+cd Bridge
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
+./build/bridge --version
 ```
+
+By default CMake fetches [Relic](https://github.com/DanielMellen-University/Relic)
+at the commit pinned in [CMakeLists.txt](CMakeLists.txt), so the first
+configure needs network access. The version check prints `bridge 1.0.0`.
+On Windows with Visual Studio the binary is `build\Release\bridge.exe`;
+run it as `& .\build\Release\bridge.exe --version` in PowerShell.
+
+Then try a preview on two disposable folders before pointing Bridge at
+anything you care about:
+
+```sh
+mkdir -p demo-left demo-right
+printf 'hello\n' > demo-left/note.txt
+./build/bridge sync --preview demo-left demo-right
+./build/bridge sync demo-left demo-right
+./build/bridge scan demo-left demo-right
+```
+
+The preview lists `copy note.txt` and changes nothing. The sync copies
+the file and writes its last-sync record under `demo-right/.bridge/`.
+The scan then prints `no differences`.
 
 For a network-free configure, point CMake at an existing checkout of Relic
 at the pinned commit, `c0759ada29ecb3720e6f0d2469b5c3791b15d02a`:
@@ -68,10 +92,6 @@ at the pinned commit, `c0759ada29ecb3720e6f0d2469b5c3791b15d02a`:
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DRELIC_SOURCE_DIR=/path/to/Relic
 ```
 
-The binary is normally `build/bridge` on Linux or
-`build/Release/bridge.exe` with Visual Studio. Check it with
-`./build/bridge --version` or `& .\build\Release\bridge.exe --version`
-in PowerShell. The expected release version is `bridge 1.0.0`.
 
 ## Try Bridge safely
 
