@@ -138,6 +138,19 @@ different source, start with a fresh destination or preserve the previous
 pair and its state separately. Do not treat a one-way history as a complete
 two-way baseline.
 
+## Which mode should I use?
+
+| Situation | Use | Why |
+|---|---|---|
+| You only want to know what differs | `scan` | Read-only, creates no state in either folder. |
+| One folder is the source of truth | `sync SOURCE DEST` | Copies updates in, leaves destination-only files, never deletes. |
+| You want to see the plan first | `sync --preview` | Same plan as sync, no writes, works when the destination does not exist yet. |
+| Both folders get edited | `sync --two-way LEFT RIGHT` | The last successful sync says which side changed. Both sides changing one file stops the sync. |
+| A two-way conflict needs both versions kept | `sync --two-way --keep-conflicts` | Saves labelled copies, chooses no winner, applies nothing else. |
+| Deletions should spread, but recoverably | `sync --two-way --delete` | Only deletions Bridge recorded move, into private trash with a receipt. |
+| A sync might need reversing | `sync --record-undo`, then `undo` | Records recovery data up front. Undo refuses if the folders moved on since. |
+| Generated files should not travel | `--ignore` / `--ignore-file` | Excludes paths on both sides before anything is compared or copied. |
+
 ## Command reference
 
 | Command | Options and effect |
