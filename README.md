@@ -103,7 +103,7 @@ printf 'hello\n' > demo-left/note.txt
 ./build/bridge scan demo-left demo-right
 ```
 
-The preview lists `copy note.txt` and changes nothing. The sync copies
+The preview lists a `copy` line for `note.txt` and changes nothing. The sync copies
 the file and writes its last-sync record under `demo-right/.bridge/`.
 The scan then prints `no differences`.
 
@@ -182,7 +182,7 @@ two-way baseline.
 | `sync --two-way LEFT RIGHT` | Reconcile a fixed pair using the previous successful baseline. Content-only; accepts ignore options and preview. Opt in to either `--delete` or `--keep-conflicts`, not both. |
 | `sync --record-undo SOURCE DEST` | Retain recovery for an applied content-only sync into an existing destination. Can be combined with `--two-way` and its optional `--delete`, but not `--permissions` or `--keep-conflicts`. |
 | `undo SOURCE DEST` | Reverse the latest recorded sync for the same ordered pair. `--preview` or `--dry-run` lists the inverse without applying it. |
-| `log DEST` | Show the newest 20 private journal entries. `--limit COUNT` (1–100) comes before the folder. |
+| `log DEST` | Show the newest 20 private journal entries. `--limit COUNT` (1 to 100) comes before the folder. |
 | `--help`, `-h`, `help` | Print command help. No command also prints help. |
 | `--version`, `version` | Print the binary version. |
 
@@ -398,7 +398,7 @@ bridge log DEST
 bridge log --limit 5 DEST
 ```
 
-The log shows the newest 20 entries by default (1–100 with `--limit`).
+The log shows the newest 20 entries by default (1 to 100 with `--limit`).
 Entries contain UTC time, the folder names you supplied, the effective
 content-only or permission-aware mode, an outcome, and the paths and kinds
 of actions Bridge knows finished. They do not contain file contents,
@@ -681,10 +681,15 @@ native bindings.
 
 ## More
 
+- [Guided examples](docs/EXAMPLES.md) run every mode on disposable
+  folders and check the results as they go.
 - [DESIGN.md](DESIGN.md) explains the internals and recovery boundaries.
 - [CHANGELOG.md](CHANGELOG.md) summarizes what changed in 1.0.0.
-- [Release preparation](docs/RELEASING.md) describes building and checking the native release archives.
+- [Release preparation](docs/RELEASING.md) describes building and
+  checking the native release archives.
 - [BACKLOG.md](BACKLOG.md) lists the planned work.
+- [Relic](https://github.com/DanielMellen-University/Relic) is the
+  language Bridge is written in.
 
 ## License
 
