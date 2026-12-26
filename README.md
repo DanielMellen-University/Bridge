@@ -28,6 +28,25 @@ undo records. The commands are `scan` (list how two folders differ),
 the private sync journal). `sync --preview` prints the plan and changes
 nothing.
 
+## What it does
+
+| Task | Command | Notes |
+|---|---|---|
+| See how two folders differ | `bridge scan LEFT RIGHT` | Read-only. Compares bytes, lists `left-only`, `right-only`, `changed`, and `type-changed` paths. |
+| Copy updates one way | `bridge sync SOURCE DEST` | Copies new and changed files. Destination-only files stay. A missing destination is created. |
+| Check before copying | `bridge sync --preview SOURCE DEST` | Prints the same plan a sync would run, then stops. `--dry-run` means the same. |
+| Reconcile both directions | `bridge sync --two-way LEFT RIGHT` | Uses the last successful sync as the baseline. Divergent edits stop the sync. |
+| Keep both sides of a conflict | `bridge sync --two-way --keep-conflicts LEFT RIGHT` | Saves labelled copies of both versions and applies nothing else. |
+| Propagate deletions | `bridge sync --two-way --delete LEFT RIGHT` | Only recorded deletions move, and the surviving copy goes to private trash with a receipt. |
+| Reverse one recorded sync | `bridge undo SOURCE DEST` | Only for a sync run with `--record-undo`, and only while both folders still match its result. |
+| Review past syncs | `bridge log DEST` | Newest journal entries first. The log holds paths and outcomes, not file contents. |
+| Skip generated files | `--ignore PATTERN`, `--ignore-file FILE` | Same rules on both sides. No ignore file is loaded implicitly. |
+| Copy file permissions | `--permissions` | Opt-in, ordinary read/write/execute bits, supported POSIX builds. |
+
+Defaults are conservative on purpose: one-way sync never deletes,
+two-way sync never resolves a conflict for you, and every destructive
+step is a separate flag you have to type.
+
 ## Build
 
 Use CMake 3.20 or newer for the commands below, a C compiler (GCC, Clang or
