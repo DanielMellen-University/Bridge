@@ -93,6 +93,37 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DRELIC_SOURCE_DIR=/path/to/Relic
 ```
 
 
+## Architecture
+
+Most of Bridge is Relic code in `src/`: it scans both trees, compares
+them, builds a plan, and prints the report. The parts that touch the
+filesystem in ways Relic cannot express safely (staged atomic
+replacement, private state folders, digest checks, trash, conflict
+copies, undo records) are a native C layer in the same folder, linked
+into the one `bridge` binary. [DESIGN.md](DESIGN.md) goes into the
+details and the recovery boundaries.
+
+```mermaid
+flowchart TD
+    CLI["src/main.relic<br/>commands, exit codes"] --> SCAN["src/scan.relic + src/ignore.relic<br/>walk both trees, apply ignore rules"]
+    SCAN --> CMP["src/compare.relic<br/>pair paths, compare bytes"]
+    CMP --> PLAN["src/plan.relic<br/>turn differences into actions"]
+    PLAN --> REPORT["src/report.relic<br/>scan lines, preview plan, summaries"]
+    PLAN --> APPLY["src/apply.relic<br/>run the one-way plan"]
+    CLI --> TW["src/two_way*.relic<br/>baseline, conflicts, trash, verify"]
+    CLI --> UNDO["src/undo_*.relic<br/>record and reverse one sync"]
+    APPLY --> NATIVE["native C layer<br/>atomic staging, private state, journal"]
+    TW --> NATIVE
+    UNDO --> NATIVE
+    NATIVE --> STATE["DEST/.bridge/<br/>last-sync record, log, trash,<br/>conflict copies, undo data"]
+    RECORD["src/record.relic<br/>last-sync fingerprints and labels"] --> PLAN
+    STATE --> RECORD
+```
+
+Preview and sync share the same plan: preview prints it and stops,
+sync applies it. That is why the preview can be trusted to show what a
+sync would do, as long as neither folder changes in between.
+
 ## Try Bridge safely
 
 Start with the [guided examples](docs/EXAMPLES.md), which create disposable
