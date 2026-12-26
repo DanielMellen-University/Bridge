@@ -28,8 +28,21 @@ undo records. The commands are `scan` (list how two folders differ),
 the private sync journal). `sync --preview` prints the plan and changes
 nothing.
 
+## Demo
+
+![Bridge demo: scan, preview, sync, and a destination-only file kept](docs/demo.gif)
+
+Recorded from the real `bridge 1.0.0` binary on synthetic folders:
+`scan` finds a changed file, a new file, and a destination-only file;
+`sync --preview` shows the plan without touching anything; `sync`
+copies and updates, and leaves `keep.txt` alone. The exact commands,
+output, and exit codes are in
+[docs/demo-transcript.txt](docs/demo-transcript.txt), and the
+[guided examples](docs/EXAMPLES.md) reproduce every mode step by step.
+
 ## Contents
 
+- [Demo](#demo)
 - [What it does](#what-it-does)
 - [Quick start](#quick-start)
 - [Architecture](#architecture)
