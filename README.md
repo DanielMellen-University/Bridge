@@ -619,6 +619,30 @@ ordered pair. The private log, conflict copies, trash and undo records
 may contain sensitive names or saved bytes. Do not put those directories
 in shared release files or casually clear them while a sync is active.
 
+## Development
+
+Build and test the way CI does:
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel 4
+ctest --test-dir build -C Release --output-on-failure
+```
+
+CI runs that build and the full CTest suite on Ubuntu and Windows for
+every push and pull request. The suite covers the command line end to
+end (`tests/check.cmake` and the `*_cli.cmake` scripts), the Relic
+modules on their own (ignore rules, last-sync record, two-way plan,
+trash plan, undo plan), and the native C layer (atomic staging, log
+codec and records, conflict vault, trash, and undo storage). Interrupt
+tests stop syncs partway and check that a rerun finishes cleanly.
+
+Relic is pinned to one commit in [CMakeLists.txt](CMakeLists.txt).
+CMake fetches it, or you can point `-DRELIC_SOURCE_DIR` at an existing
+checkout of that commit for a network-free configure. Changing the pin
+is a deliberate step: Bridge relies on the pinned Relic ABI for its
+native bindings.
+
 ## Troubleshooting
 
 | Symptom | What it means | What to do |
