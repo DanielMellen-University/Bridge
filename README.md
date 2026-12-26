@@ -477,17 +477,6 @@ ordered pair. The private log, conflict copies, trash and undo records
 may contain sensitive names or saved bytes. Do not put those directories
 in shared release files or casually clear them while a sync is active.
 
-## More
-
-- [DESIGN.md](DESIGN.md) explains the internals and recovery boundaries.
-- [CHANGELOG.md](CHANGELOG.md) summarizes what changed in 1.0.0.
-- [Release preparation](docs/RELEASING.md) describes building and checking the native release archives.
-- [BACKLOG.md](BACKLOG.md) lists the planned work.
-
-## License
-
-MIT, see [LICENSE](LICENSE).
-
 ### Two-way sync
 
 Two-way sync is opt-in. Both folders must already exist, must not overlap or
@@ -620,3 +609,14 @@ run without `--record-undo` cannot be undone. Recording is content-only, so
 it cannot be combined with `--permissions` or `--keep-conflicts`, and the
 destination folder must already exist. Keep a backup as well: this reverses
 one recorded sync, it is not a general history or a power-loss guarantee.
+
+## More
+
+- [DESIGN.md](DESIGN.md) explains the internals and recovery boundaries.
+- [CHANGELOG.md](CHANGELOG.md) summarizes what changed in 1.0.0.
+- [Release preparation](docs/RELEASING.md) describes building and checking the native release archives.
+- [BACKLOG.md](BACKLOG.md) lists the planned work.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
