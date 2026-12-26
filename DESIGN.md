@@ -16,6 +16,14 @@ Bridge keeps two folders the same. It copies changes one way by default and reco
 | `src/plan.relic` | turns a comparison into a list of sync actions |
 | `src/apply.relic` | carries out a sync plan |
 | `src/record.relic` | the last-sync record: fingerprint, format, classification |
+| `src/journal.relic` | builds operation journal entries from confirmed actions |
+| `src/two_way*.relic` | two-way baseline, planning, conflict copies, trash, verification |
+| `src/undo_*.relic` | undo manifest, protected images, inverse plan, restore |
+| `src/permissions.relic` | opt-in ordinary permission comparison and planning |
+| `src/atomic*.c`, `src/*_host.c` | native layer: staged atomic replacement, private folders, host bindings |
+| `src/log_*.c` | journal entry names, codec, append, and clock |
+| `src/conflict_vault.c`, `src/trash_*.c`, `src/undo_*.c` | native storage for conflict copies, trash receipts, undo data |
+| `src/two_way_digest.c` | platform digest provider for two-way decisions, no weak fallback |
 | `tests/check.cmake` | runs `bridge` and checks stdout, stderr and exit code |
 | `tests/last_sync.relic` | native checks of the fingerprint, record format and classification |
 
