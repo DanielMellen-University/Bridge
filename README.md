@@ -564,9 +564,12 @@ one recorded sync, it is not a general history or a power-loss guarantee.
 
 ## State files
 
-Everything Bridge remembers lives under the destination's top-level
-`.bridge/` folder, which is reserved and never scanned or copied. A
-nested `.bridge` folder deeper in the tree is ordinary data.
+Everything Bridge remembers lives under a top-level `.bridge/` folder:
+in the destination for one-way sync, and in the right-hand folder for
+two-way sync, except trash, which is kept in the folder where the
+deleted file still existed. A top-level `.bridge` folder in either root
+is reserved and never scanned or copied. A nested `.bridge` folder
+deeper in the tree is ordinary data.
 
 | Path | What it holds |
 |---|---|
@@ -579,7 +582,7 @@ nested `.bridge` folder deeper in the tree is ordinary data.
 
 Treat the whole folder as private. It can contain sensitive file names
 and saved bytes, and deleting pieces of it removes the recovery those
-pieces exist for. Back it up with the destination if the recovery
+pieces exist for. Back it up with the folders it belongs to if the recovery
 matters, and never edit it while a sync is running.
 
 ## Exit codes
