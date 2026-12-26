@@ -426,6 +426,37 @@ bridge scan -- -left -right
 
 `bridge --help` and `bridge --version` print help and the version.
 
+## Safety model
+
+Bridge is built to stop rather than guess:
+
+- **Preview first.** `sync --preview` prints the plan and writes
+  nothing, not even state. Scan is read-only too.
+- **No deletes by default.** One-way sync leaves destination-only files
+  alone and reports source deletions instead of acting on them.
+  Deletions only spread in explicit `--two-way --delete` mode, and the
+  surviving copy is kept in private trash with a receipt.
+- **Conflicts stop the sync.** If both sides changed the same file
+  since the last successful sync, two-way sync changes neither copy.
+  `--keep-conflicts` saves both versions without choosing a winner.
+- **Each file lands whole.** Replacements are staged beside the target
+  and published as one filesystem operation, so an interrupted sync
+  leaves complete old or new files, not half-written ones. Completed
+  copies are not rolled back; running the same command again finishes
+  the job.
+- **State stays private.** Records, journal entries, trash, conflict
+  copies, and undo data live under the destination's `.bridge/` folder
+  with restricted access. They can contain sensitive file names and
+  saved bytes, so do not share or casually delete them.
+- **Undo checks before it reverses.** A recorded sync can be undone
+  once, and only while both folders still match its verified result.
+  A later edit makes undo refuse instead of overwriting your work.
+
+None of this makes Bridge a backup. It keeps two folders the same; it
+does not keep old versions, and a bad edit synced both ways is still a
+bad edit in both places. Keep a separate backup of anything you cannot
+recreate.
+
 ## Limits
 
 - In content-only mode, symbolic links are followed. A link to a folder is scanned as that folder. A broken link stops the scan with exit 3.
