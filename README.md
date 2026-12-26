@@ -28,6 +28,28 @@ undo records. The commands are `scan` (list how two folders differ),
 the private sync journal). `sync --preview` prints the plan and changes
 nothing.
 
+## Contents
+
+- [What it does](#what-it-does)
+- [Quick start](#quick-start)
+- [Architecture](#architecture)
+- [Try Bridge safely](#try-bridge-safely)
+- [Which mode should I use?](#which-mode-should-i-use)
+- [Command reference](#command-reference)
+- [Scan, sync, and preview](#scan-two-folders)
+- [The last-sync record](#the-last-sync-record)
+- [Ignore rules](#ignore-files-and-folders)
+- [Permissions](#sync-ordinary-file-permissions)
+- [Interrupted syncs](#resume-an-interrupted-sync)
+- [The sync log](#review-the-sync-log)
+- [Two-way sync](#two-way-sync), [conflicts](#preserve-two-way-conflicts-without-resolving-them), [trash](#recoverable-trash-for-explicit-two-way-deletions), and [undo](#undo-the-last-recorded-sync)
+- [Exit codes](#exit-codes)
+- [Safety model](#safety-model)
+- [Limits](#limits)
+- [Development](#development)
+- [Troubleshooting](#troubleshooting)
+- [Guided examples](docs/EXAMPLES.md)
+
 ## What it does
 
 | Task | Command | Notes |
