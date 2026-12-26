@@ -562,6 +562,26 @@ it cannot be combined with `--permissions` or `--keep-conflicts`, and the
 destination folder must already exist. Keep a backup as well: this reverses
 one recorded sync, it is not a general history or a power-loss guarantee.
 
+## State files
+
+Everything Bridge remembers lives under the destination's top-level
+`.bridge/` folder, which is reserved and never scanned or copied. A
+nested `.bridge` folder deeper in the tree is ordinary data.
+
+| Path | What it holds |
+|---|---|
+| `.bridge/last-sync.txt` | One-way record: what every path looked like at the last successful sync. |
+| `.bridge/log/` | Private journal entries, one immutable file per recorded operation. |
+| `.bridge/log/two-way-last-sync.txt` | Two-way baseline, bound to the original ordered pair. |
+| `.bridge/log/conflicts/` | Labelled `left-` and `right-` copies kept by `--keep-conflicts`. |
+| `.bridge/log/trash/` | Receipt and payload pairs for explicit two-way deletions. |
+| `.bridge/log/undo/` | Protected recovery data for the latest `--record-undo` sync. |
+
+Treat the whole folder as private. It can contain sensitive file names
+and saved bytes, and deleting pieces of it removes the recovery those
+pieces exist for. Back it up with the destination if the recovery
+matters, and never edit it while a sync is running.
+
 ## Exit codes
 
 | Code | Meaning |
