@@ -619,6 +619,20 @@ ordered pair. The private log, conflict copies, trash and undo records
 may contain sensitive names or saved bytes. Do not put those directories
 in shared release files or casually clear them while a sync is active.
 
+## Troubleshooting
+
+| Symptom | What it means | What to do |
+|---|---|---|
+| `scan` exits 1 | The folders differ. This is a normal result, not a failure. | Read the list, or preview a sync to see the plan. |
+| `sync` exits 1 with `conflict` lines | A path is a file on one side and a folder on the other, or two-way sync found divergent edits. Nothing was copied. | Resolve the path by hand, or use `--two-way --keep-conflicts` to save both versions first. |
+| Exit 3, a path could not be read | A folder is missing, a link is broken, or a file is unreadable. Bridge stops rather than print a partial list. | Fix the path or permissions, then rerun. |
+| Exit 3, the last-sync record is damaged | Bridge will not guess a baseline. | Save a private copy of `DEST/.bridge/last-sync.txt` outside the sync roots, set the damaged record aside, and sync again. The next sync has no old baseline to compare against. |
+| Two-way sync refuses to run | The build has no digest provider, or the folders overlap, are linked, or are not in the recorded order. | On Linux install the OpenSSL development headers and rebuild. Keep the same folder order every time. |
+| `--permissions` does nothing on Windows | Ordinary POSIX modes are unsupported there. Content sync still runs when access controls can be preserved. | Use a supported POSIX build for mode sync. |
+| `undo` exits 3 | Nothing was recorded, the record was already used, or a folder changed after the recorded sync. | Undo refuses rather than overwrite newer work. Reconcile by hand; do not delete recovery data to force it. |
+| `log` stops instead of printing | An entry in view is damaged, oversized, or not private enough to trust. | Bridge prints no unverified text. Archive old entries only when no sync is running, and keep the log private. |
+| A sync was interrupted | Some complete files may have landed; the baseline only advances after verification. | Run the same command again with the same options. |
+
 ## More
 
 - [DESIGN.md](DESIGN.md) explains the internals and recovery boundaries.
