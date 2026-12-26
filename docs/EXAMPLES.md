@@ -28,6 +28,28 @@ expect_exit() {
 These recipes leave their fixtures in the printed folder so you can inspect
 the results. They do not edit an existing project or backup.
 
+## What each recipe shows
+
+Run the setup block first, then the recipes in order: later ones reuse
+the folders and state earlier ones created. Every recipe checks its own
+result with `test` or `cmp`, so a silent run means the behavior matched.
+
+| Recipe | Shows |
+|---|---|
+| Scan without changing files | A differing scan exits 1 and creates no state. |
+| Preview a new destination | Preview does not create the destination. |
+| Copy and update one way | Source wins on matching names, destination-only files stay. |
+| Read a one-way deletion report | A source deletion is reported, not applied. |
+| Exclude generated files | Ignore patterns and ignore files apply to both trees. |
+| Copy ordinary file modes | Mode-only changes on supported POSIX builds. |
+| Reconcile two folders | Two-way copies in both directions from a baseline. |
+| Propagate a recorded deletion to private trash | Explicit `--delete` keeps a receipt and payload. |
+| Keep both sides of a conflict | `--keep-conflicts` saves both versions, applies nothing else. |
+| Record and undo a one-way sync | `--record-undo` makes one sync reversible, once. |
+| Keep a later edit instead of forcing undo | Undo refuses when a folder moved on. |
+| Undo an explicitly recorded two-way deletion | Undo restores the peer copy trash was holding. |
+| View recent operations | The journal holds outcomes, not file contents. |
+
 ## Scan without changing files
 
 A differing scan exits 1. It does not create a last-sync record or a log.

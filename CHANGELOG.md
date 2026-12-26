@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Documentation only: README badges, quick start, architecture diagram,
+  safety model, limits, and troubleshooting; a demo recording and
+  transcript under `docs/`; examples and design notes brought in line
+  with the code. No behavior changes.
+
 ## 1.0.0
 
 - Scan folders by content and preview a copy plan without writes. One-way

@@ -16,10 +16,35 @@ Bridge keeps two folders the same. It copies changes one way by default and reco
 | `src/plan.relic` | turns a comparison into a list of sync actions |
 | `src/apply.relic` | carries out a sync plan |
 | `src/record.relic` | the last-sync record: fingerprint, format, classification |
+| `src/journal.relic` | builds operation journal entries from confirmed actions |
+| `src/two_way*.relic` | two-way baseline, planning, conflict copies, trash, verification |
+| `src/undo_*.relic` | undo manifest, protected images, inverse plan, restore |
+| `src/permissions.relic` | opt-in ordinary permission comparison and planning |
+| `src/atomic*.c`, `src/*_host.c` | native layer: staged atomic replacement, private folders, host bindings |
+| `src/log_*.c` | journal entry names, codec, append, and clock |
+| `src/conflict_vault.c`, `src/trash_*.c`, `src/undo_*.c` | native storage for conflict copies, trash receipts, undo data |
+| `src/two_way_digest.c` | platform digest provider for two-way decisions, no weak fallback |
 | `tests/check.cmake` | runs `bridge` and checks stdout, stderr and exit code |
 | `tests/last_sync.relic` | native checks of the fingerprint, record format and classification |
 
 The build uses Relic's CMake support (`relic_add_program`). Relic is pinned to commit `c0759ada29ecb3720e6f0d2469b5c3791b15d02a`, fetched by CMake, or taken from `-DRELIC_SOURCE_DIR`.
+
+## Component boundaries
+
+The Relic modules decide; the native C layer touches the disk in the
+ways that need operating system guarantees. Scanning, comparing,
+planning, classification, and reporting are pure decisions over the two
+trees and the recorded baseline, which is why preview and sync can
+share one plan: preview prints it, sync hands it to the apply step.
+Anything that must not follow a symlink, must publish a file atomically,
+must keep a folder private, or must check a digest goes through the
+native layer instead of being approximated in Relic.
+
+State belongs to the destination. The one-way record, the journal, the
+two-way baseline, conflict copies, trash, and undo data all live under
+`DEST/.bridge/`, bound to the ordered pair that created them. A record
+from one pair is never treated as a baseline for another, and preview
+and scan create none of it.
 
 ## Scanning
 

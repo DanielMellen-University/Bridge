@@ -1,26 +1,124 @@
 # Bridge
 
-Bridge compares two folders by file contents, not dates. Its default one-way
-sync copies source updates without deleting destination-only files. A
-two-way sync stops on divergent edits; explicitly add
-`--two-way --keep-conflicts` to preserve conflicting versions without
-resolving them. Preview shows the plan without applying it.
+[![CI](https://github.com/DanielMellen-University/Bridge/actions/workflows/ci.yml/badge.svg)](https://github.com/DanielMellen-University/Bridge/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Bridge is written in [Relic](https://github.com/DanielMellen-University/Relic). It has `scan`, which lists how two folders differ, `sync`, which copies new and changed files from one folder to another, `undo`, which reverses the latest sync recorded for undo, and `log`, which shows the private sync log. `sync --preview` shows what a sync would do without changing anything.
+Bridge keeps two folders in step by comparing file contents, not dates.
+Touching a file does not make it look changed, and a file copied with an
+old timestamp does not look current. The default sync is one way: it
+copies new and changed files from a source folder to a destination and
+leaves destination-only files alone. Nothing is deleted unless you ask
+for the explicit two-way delete mode, and even then the removed copy goes
+to private trash first.
 
-## Build
+The interesting part is what Bridge refuses to guess. A preview shows the
+exact plan before anything moves. Two-way sync compares both folders
+against the last successful sync, so it can tell which side changed; if
+both sides changed the same file, it stops instead of picking a winner.
+You can keep both conflicting versions, record a sync so it can be undone
+once, and read a private log of what each sync actually did.
 
-Use CMake 3.20 or newer for the commands below, a C compiler (GCC, Clang or
-MSVC), and Git. By default CMake fetches Relic at the commit pinned in
-[CMakeLists.txt](CMakeLists.txt). On Linux, install OpenSSL development
-headers and libcrypto to enable two-way sync. Windows uses its system
-cryptographic provider. See [limits](#limits) before choosing a platform.
+Bridge is written in [Relic](https://github.com/DanielMellen-University/Relic),
+a small programming language built from scratch in the same portfolio,
+with a native C layer for the filesystem work that needs care: staged
+atomic replacement, private state folders, trash, conflict copies, and
+undo records. The commands are `scan` (list how two folders differ),
+`sync` (copy one way, or reconcile both ways with `--two-way`), `undo`
+(reverse the latest sync recorded with `--record-undo`), and `log` (show
+the private sync journal). `sync --preview` prints the plan and changes
+nothing.
+
+## Demo
+
+![Bridge demo: scan, preview, sync, and a destination-only file kept](docs/demo.gif)
+
+Recorded from the real `bridge 1.0.0` binary on synthetic folders:
+`scan` finds a changed file, a new file, and a destination-only file;
+`sync --preview` shows the plan without touching anything; `sync`
+copies and updates, and leaves `keep.txt` alone. The exact commands,
+output, and exit codes are in
+[docs/demo-transcript.txt](docs/demo-transcript.txt), and the
+[guided examples](docs/EXAMPLES.md) reproduce every mode step by step.
+
+## Contents
+
+- [Demo](#demo)
+- [What it does](#what-it-does)
+- [Quick start](#quick-start)
+- [Architecture](#architecture)
+- [Try Bridge safely](#try-bridge-safely)
+- [Which mode should I use?](#which-mode-should-i-use)
+- [Command reference](#command-reference)
+- [Scan, sync, and preview](#scan-two-folders)
+- [The last-sync record](#the-last-sync-record)
+- [Ignore rules](#ignore-files-and-folders)
+- [Permissions](#sync-ordinary-file-permissions)
+- [Interrupted syncs](#resume-an-interrupted-sync)
+- [The sync log](#review-the-sync-log)
+- [Two-way sync](#two-way-sync), [conflicts](#preserve-two-way-conflicts-without-resolving-them), [trash](#recoverable-trash-for-explicit-two-way-deletions), and [undo](#undo-the-last-recorded-sync)
+- [Exit codes](#exit-codes)
+- [Safety model](#safety-model)
+- [Limits](#limits)
+- [Development](#development)
+- [Troubleshooting](#troubleshooting)
+- [Guided examples](docs/EXAMPLES.md)
+
+## What it does
+
+| Task | Command | Notes |
+|---|---|---|
+| See how two folders differ | `bridge scan LEFT RIGHT` | Read-only. Compares bytes, lists `left-only`, `right-only`, `changed`, and `type-changed` paths. |
+| Copy updates one way | `bridge sync SOURCE DEST` | Copies new and changed files. Destination-only files stay. A missing destination is created. |
+| Check before copying | `bridge sync --preview SOURCE DEST` | Prints the same plan a sync would run, then stops. `--dry-run` means the same. |
+| Reconcile both directions | `bridge sync --two-way LEFT RIGHT` | Uses the last successful sync as the baseline. Divergent edits stop the sync. |
+| Keep both sides of a conflict | `bridge sync --two-way --keep-conflicts LEFT RIGHT` | Saves labelled copies of both versions and applies nothing else. |
+| Propagate deletions | `bridge sync --two-way --delete LEFT RIGHT` | Only recorded deletions move, and the surviving copy goes to private trash with a receipt. |
+| Reverse one recorded sync | `bridge undo SOURCE DEST` | Only for a sync run with `--record-undo`, and only while both folders still match its result. |
+| Review past syncs | `bridge log DEST` | Newest journal entries first. The log holds paths and outcomes, not file contents. |
+| Skip generated files | `--ignore PATTERN`, `--ignore-file FILE` | Same rules on both sides. No ignore file is loaded implicitly. |
+| Copy file permissions | `--permissions` | Opt-in, ordinary read/write/execute bits, supported POSIX builds. |
+
+Defaults are conservative on purpose: one-way sync never deletes,
+two-way sync never resolves a conflict for you, and every destructive
+step is a separate flag you have to type.
+
+## Quick start
+
+You need CMake 3.20 or newer, a C compiler (GCC, Clang, or MSVC), and
+Git. On Linux, install the OpenSSL development headers and libcrypto if
+you want two-way sync; without them one-way sync still builds and
+two-way sync refuses to run. Windows uses its system cryptographic
+provider. See [limits](#limits) before choosing a platform.
 
 ```sh
+git clone https://github.com/DanielMellen-University/Bridge.git
+cd Bridge
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
+./build/bridge --version
 ```
+
+By default CMake fetches [Relic](https://github.com/DanielMellen-University/Relic)
+at the commit pinned in [CMakeLists.txt](CMakeLists.txt), so the first
+configure needs network access. The version check prints `bridge 1.0.0`.
+On Windows with Visual Studio the binary is `build\Release\bridge.exe`;
+run it as `& .\build\Release\bridge.exe --version` in PowerShell.
+
+Then try a preview on two disposable folders before pointing Bridge at
+anything you care about:
+
+```sh
+mkdir -p demo-left demo-right
+printf 'hello\n' > demo-left/note.txt
+./build/bridge sync --preview demo-left demo-right
+./build/bridge sync demo-left demo-right
+./build/bridge scan demo-left demo-right
+```
+
+The preview lists a `copy` line for `note.txt` and changes nothing. The sync copies
+the file and writes its last-sync record under `demo-right/.bridge/`.
+The scan then prints `no differences`.
 
 For a network-free configure, point CMake at an existing checkout of Relic
 at the pinned commit, `c0759ada29ecb3720e6f0d2469b5c3791b15d02a`:
@@ -29,10 +127,37 @@ at the pinned commit, `c0759ada29ecb3720e6f0d2469b5c3791b15d02a`:
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DRELIC_SOURCE_DIR=/path/to/Relic
 ```
 
-The binary is normally `build/bridge` on Linux or
-`build/Release/bridge.exe` with Visual Studio. Check it with
-`./build/bridge --version` or `& .\build\Release\bridge.exe --version`
-in PowerShell. The expected release version is `bridge 1.0.0`.
+
+## Architecture
+
+Most of Bridge is Relic code in `src/`: it scans both trees, compares
+them, builds a plan, and prints the report. The parts that touch the
+filesystem in ways Relic cannot express safely (staged atomic
+replacement, private state folders, digest checks, trash, conflict
+copies, undo records) are a native C layer in the same folder, linked
+into the one `bridge` binary. [DESIGN.md](DESIGN.md) goes into the
+details and the recovery boundaries.
+
+```mermaid
+flowchart TD
+    CLI["src/main.relic<br/>commands, exit codes"] --> SCAN["src/scan.relic + src/ignore.relic<br/>walk both trees, apply ignore rules"]
+    SCAN --> CMP["src/compare.relic<br/>pair paths, compare bytes"]
+    CMP --> PLAN["src/plan.relic<br/>turn differences into actions"]
+    PLAN --> REPORT["src/report.relic<br/>scan lines, preview plan, summaries"]
+    PLAN --> APPLY["src/apply.relic<br/>run the one-way plan"]
+    CLI --> TW["src/two_way*.relic<br/>baseline, conflicts, trash, verify"]
+    CLI --> UNDO["src/undo_*.relic<br/>record and reverse one sync"]
+    APPLY --> NATIVE["native C layer<br/>atomic staging, private state, journal"]
+    TW --> NATIVE
+    UNDO --> NATIVE
+    NATIVE --> STATE["DEST/.bridge/<br/>last-sync record, log, trash,<br/>conflict copies, undo data"]
+    RECORD["src/record.relic<br/>last-sync fingerprints and labels"] --> PLAN
+    STATE --> RECORD
+```
+
+Preview and sync share the same plan: preview prints it and stops,
+sync applies it. That is why the preview can be trusted to show what a
+sync would do, as long as neither folder changes in between.
 
 ## Try Bridge safely
 
@@ -48,6 +173,19 @@ different source, start with a fresh destination or preserve the previous
 pair and its state separately. Do not treat a one-way history as a complete
 two-way baseline.
 
+## Which mode should I use?
+
+| Situation | Use | Why |
+|---|---|---|
+| You only want to know what differs | `scan` | Read-only, creates no state in either folder. |
+| One folder is the source of truth | `sync SOURCE DEST` | Copies updates in, leaves destination-only files, never deletes. |
+| You want to see the plan first | `sync --preview` | Same plan as sync, no writes, works when the destination does not exist yet. |
+| Both folders get edited | `sync --two-way LEFT RIGHT` | The last successful sync says which side changed. Both sides changing one file stops the sync. |
+| A two-way conflict needs both versions kept | `sync --two-way --keep-conflicts` | Saves labelled copies, chooses no winner, applies nothing else. |
+| Deletions should spread, but recoverably | `sync --two-way --delete` | Only deletions Bridge recorded move, into private trash with a receipt. |
+| A sync might need reversing | `sync --record-undo`, then `undo` | Records recovery data up front. Undo refuses if the folders moved on since. |
+| Generated files should not travel | `--ignore` / `--ignore-file` | Excludes paths on both sides before anything is compared or copied. |
+
 ## Command reference
 
 | Command | Options and effect |
@@ -57,7 +195,7 @@ two-way baseline.
 | `sync --two-way LEFT RIGHT` | Reconcile a fixed pair using the previous successful baseline. Content-only; accepts ignore options and preview. Opt in to either `--delete` or `--keep-conflicts`, not both. |
 | `sync --record-undo SOURCE DEST` | Retain recovery for an applied content-only sync into an existing destination. Can be combined with `--two-way` and its optional `--delete`, but not `--permissions` or `--keep-conflicts`. |
 | `undo SOURCE DEST` | Reverse the latest recorded sync for the same ordered pair. `--preview` or `--dry-run` lists the inverse without applying it. |
-| `log DEST` | Show the newest 20 private journal entries. `--limit COUNT` (1–100) comes before the folder. |
+| `log DEST` | Show the newest 20 private journal entries. `--limit COUNT` (1 to 100) comes before the folder. |
 | `--help`, `-h`, `help` | Print command help. No command also prints help. |
 | `--version`, `version` | Print the binary version. |
 
@@ -273,7 +411,7 @@ bridge log DEST
 bridge log --limit 5 DEST
 ```
 
-The log shows the newest 20 entries by default (1–100 with `--limit`).
+The log shows the newest 20 entries by default (1 to 100 with `--limit`).
 Entries contain UTC time, the folder names you supplied, the effective
 content-only or permission-aware mode, an outcome, and the paths and kinds
 of actions Bridge knows finished. They do not contain file contents,
@@ -304,57 +442,7 @@ log, Bridge reports this separately and exits 3; this does not undo copied
 files or the baseline. Writing the log therefore requires access to its
 private folder even when there is no data to copy.
 
-## Exit codes
-
-| Code | Meaning |
-|---|---|
-| 0 | the folders are the same, sync or undo finished, or help or version was printed |
-| 1 | scan found differences, or sync/preview stopped on a conflict or unsafe destination |
-| 2 | wrong command or arguments |
-| 3 | a folder is missing or not a folder, a path could not be read, sync, undo, the last-sync record, or the sync log encountered an error or undo was refused |
-
-Errors go to standard error. When a path cannot be read, scan stops with exit 3 and prints no list.
-
-Use `--` before a folder name that starts with `-`:
-
-```sh
-bridge scan -- -left -right
-```
-
-`bridge --help` and `bridge --version` print help and the version.
-
-## Limits
-
-- In content-only mode, symbolic links are followed. A link to a folder is scanned as that folder. A broken link stops the scan with exit 3.
-- Modification times are not compared. Ordinary file permissions are compared only with --permissions on supported builds.
-- Every file is read whole to compare it, and sync reads every file on both sides to fingerprint it for the last-sync record.
-- A top-level `.bridge` folder in either folder is reserved for Bridge state and is skipped.
-
-On Linux and Windows, the release verification uses native builds. On
-other platforms, do not infer support for private state, atomic replacement
-or permissions from a successful compile; filesystem capabilities also
-matter. In particular, two-way sync requires an available system/provider
-digest and refuses if it cannot validate its baseline.
-
-One-way and two-way state have different purposes:
-`.bridge/last-sync.txt` is the one-way comparison record;
-`.bridge/log/two-way-last-sync.txt` binds two-way sync to the original
-ordered pair. The private log, conflict copies, trash and undo records
-may contain sensitive names or saved bytes. Do not put those directories
-in shared release files or casually clear them while a sync is active.
-
-## More
-
-- [DESIGN.md](DESIGN.md) explains the internals and recovery boundaries.
-- [CHANGELOG.md](CHANGELOG.md) summarizes what changed in 1.0.0.
-- [Release preparation](docs/RELEASING.md) describes building and checking the native release archives.
-- [BACKLOG.md](BACKLOG.md) lists the planned work.
-
-## License
-
-MIT, see [LICENSE](LICENSE).
-
-### Two-way sync
+## Two-way sync
 
 Two-way sync is opt-in. Both folders must already exist, must not overlap or
 use linked paths, and must be supplied in the same order each time.
@@ -399,7 +487,7 @@ library on supported POSIX builds. Without a provider, one-way sync remains
 available and two-way sync fails closed. Each file snapshot is limited to
 64 MiB, and path count, depth, record size, and journal actions are bounded.
 
-### Preserve two-way conflicts without resolving them
+## Preserve two-way conflicts without resolving them
 
 When two previously synchronized folders disagree about a file, first review
 what would be kept:
@@ -430,7 +518,7 @@ The usual file-size limits apply, and one invocation can add at most 1 GiB of
 new conflict copies. No archive is deleted for you; keep copies until manual
 resolution or move them to an appropriate backup.
 
-### Recoverable trash for explicit two-way deletions
+## Recoverable trash for explicit two-way deletions
 
 With `bridge sync --two-way --delete LEFT RIGHT`, a file Bridge would otherwise
 remove is saved under `.bridge/log/trash/` in the folder where it still existed.
@@ -454,7 +542,7 @@ or move the roots or the private trash while a sync is in progress. This is
 per-file recovery, not a whole-sync transaction or a power-loss guarantee.
 Up to 1 GiB of new recoverable contents can be planned in one invocation.
 
-### Undo the last recorded sync
+## Undo the last recorded sync
 
 Undo is explicit in both directions. Add `--record-undo` to the sync you may
 want to reverse, then run `undo` with the same two folders in the same order:
@@ -486,3 +574,159 @@ run without `--record-undo` cannot be undone. Recording is content-only, so
 it cannot be combined with `--permissions` or `--keep-conflicts`, and the
 destination folder must already exist. Keep a backup as well: this reverses
 one recorded sync, it is not a general history or a power-loss guarantee.
+
+## State files
+
+Everything Bridge remembers lives under a top-level `.bridge/` folder:
+in the destination for one-way sync, and in the right-hand folder for
+two-way sync, except trash, which is kept in the folder where the
+deleted file still existed. A top-level `.bridge` folder in either root
+is reserved and never scanned or copied. A nested `.bridge` folder
+deeper in the tree is ordinary data.
+
+| Path | What it holds |
+|---|---|
+| `.bridge/last-sync.txt` | One-way record: what every path looked like at the last successful sync. |
+| `.bridge/log/` | Private journal entries, one immutable file per recorded operation. |
+| `.bridge/log/two-way-last-sync.txt` | Two-way baseline, bound to the original ordered pair. |
+| `.bridge/log/conflicts/` | Labelled `left-` and `right-` copies kept by `--keep-conflicts`. |
+| `.bridge/log/trash/` | Receipt and payload pairs for explicit two-way deletions. |
+| `.bridge/log/undo/` | Protected recovery data for the latest `--record-undo` sync. |
+
+Treat the whole folder as private. It can contain sensitive file names
+and saved bytes, and deleting pieces of it removes the recovery those
+pieces exist for. Back it up with the folders it belongs to if the recovery
+matters, and never edit it while a sync is running.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | the folders are the same, sync or undo finished, or help or version was printed |
+| 1 | scan found differences, or sync/preview stopped on a conflict or unsafe destination |
+| 2 | wrong command or arguments |
+| 3 | a folder is missing or not a folder, a path could not be read, sync, undo, the last-sync record, or the sync log encountered an error or undo was refused |
+
+Errors go to standard error. When a path cannot be read, scan stops with exit 3 and prints no list.
+
+Use `--` before a folder name that starts with `-`:
+
+```sh
+bridge scan -- -left -right
+```
+
+`bridge --help` and `bridge --version` print help and the version.
+
+## Safety model
+
+Bridge is built to stop rather than guess:
+
+- **Preview first.** `sync --preview` prints the plan and writes
+  nothing, not even state. Scan is read-only too.
+- **No deletes by default.** One-way sync leaves destination-only files
+  alone and reports source deletions instead of acting on them.
+  Deletions only spread in explicit `--two-way --delete` mode, and the
+  surviving copy is kept in private trash with a receipt.
+- **Conflicts stop the sync.** If both sides changed the same file
+  since the last successful sync, two-way sync changes neither copy.
+  `--keep-conflicts` saves both versions without choosing a winner.
+- **Each file lands whole.** Replacements are staged beside the target
+  and published as one filesystem operation, so an interrupted sync
+  leaves complete old or new files, not half-written ones. Completed
+  copies are not rolled back; running the same command again finishes
+  the job.
+- **State stays private.** Records, journal entries, trash, conflict
+  copies, and undo data live under the destination's `.bridge/` folder
+  with restricted access. They can contain sensitive file names and
+  saved bytes, so do not share or casually delete them.
+- **Undo checks before it reverses.** A recorded sync can be undone
+  once, and only while both folders still match its verified result.
+  A later edit makes undo refuse instead of overwriting your work.
+
+None of this makes Bridge a backup. It keeps two folders the same; it
+does not keep old versions, and a bad edit synced both ways is still a
+bad edit in both places. Keep a separate backup of anything you cannot
+recreate.
+
+## Limits
+
+Bridge is a folder sync tool, not a backup, not a version history, and
+not a live watcher. It runs when you run it, compares bytes, and copies.
+Old versions survive only where a mode explicitly keeps them: conflict
+copies, trash payloads, and undo records. If both folders are lost, or a
+bad edit is synced everywhere, Bridge has nothing older to offer.
+
+- In content-only mode, symbolic links are followed. A link to a folder is scanned as that folder. A broken link stops the scan with exit 3.
+- Modification times are not compared. Ordinary file permissions are compared only with --permissions on supported builds. Directory permissions, ownership, and ACLs are not copied.
+- Every file is read whole to compare it, and sync reads every file on both sides to fingerprint it for the last-sync record. Very large files cost memory and time on every run.
+- Two-way sync bounds each file snapshot at 64 MiB, and one invocation adds at most 1 GiB of new conflict copies or recoverable trash contents. Path count, depth, and record size are bounded too.
+- A top-level `.bridge` folder in either folder is reserved for Bridge state and is skipped.
+- One writer at a time: do not run overlapping syncs on the same pair, and do not edit either folder while a sync is applying its plan.
+- Recovery is per file, not a whole-sync transaction and not a power-loss guarantee. An interrupted sync can leave some files updated and some not; rerun the same command to finish.
+
+On Linux and Windows, the release verification uses native builds. On
+other platforms, do not infer support for private state, atomic replacement
+or permissions from a successful compile; filesystem capabilities also
+matter. In particular, two-way sync requires an available system/provider
+digest and refuses if it cannot validate its baseline.
+
+One-way and two-way state have different purposes:
+`.bridge/last-sync.txt` is the one-way comparison record;
+`.bridge/log/two-way-last-sync.txt` binds two-way sync to the original
+ordered pair. The private log, conflict copies, trash and undo records
+may contain sensitive names or saved bytes. Do not put those directories
+in shared release files or casually clear them while a sync is active.
+
+## Development
+
+Build and test the way CI does:
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel 4
+ctest --test-dir build -C Release --output-on-failure
+```
+
+CI runs that build and the full CTest suite on Ubuntu and Windows for
+every push and pull request. The suite covers the command line end to
+end (`tests/check.cmake` and the `*_cli.cmake` scripts), the Relic
+modules on their own (ignore rules, last-sync record, two-way plan,
+trash plan, undo plan), and the native C layer (atomic staging, log
+codec and records, conflict vault, trash, and undo storage). Interrupt
+tests stop syncs partway and check that a rerun finishes cleanly.
+
+Relic is pinned to one commit in [CMakeLists.txt](CMakeLists.txt).
+CMake fetches it, or you can point `-DRELIC_SOURCE_DIR` at an existing
+checkout of that commit for a network-free configure. Changing the pin
+is a deliberate step: Bridge relies on the pinned Relic ABI for its
+native bindings.
+
+## Troubleshooting
+
+| Symptom | What it means | What to do |
+|---|---|---|
+| `scan` exits 1 | The folders differ. This is a normal result, not a failure. | Read the list, or preview a sync to see the plan. |
+| `sync` exits 1 with `conflict` lines | A path is a file on one side and a folder on the other, or two-way sync found divergent edits. Nothing was copied. | Resolve the path by hand, or use `--two-way --keep-conflicts` to save both versions first. |
+| Exit 3, a path could not be read | A folder is missing, a link is broken, or a file is unreadable. Bridge stops rather than print a partial list. | Fix the path or permissions, then rerun. |
+| Exit 3, the last-sync record is damaged | Bridge will not guess a baseline. | Save a private copy of `DEST/.bridge/last-sync.txt` outside the sync roots, set the damaged record aside, and sync again. The next sync has no old baseline to compare against. |
+| Two-way sync refuses to run | The build has no digest provider, or the folders overlap, are linked, or are not in the recorded order. | On Linux install the OpenSSL development headers and rebuild. Keep the same folder order every time. |
+| `--permissions` does nothing on Windows | Ordinary POSIX modes are unsupported there. Content sync still runs when access controls can be preserved. | Use a supported POSIX build for mode sync. |
+| `undo` exits 3 | Nothing was recorded, the record was already used, or a folder changed after the recorded sync. | Undo refuses rather than overwrite newer work. Reconcile by hand; do not delete recovery data to force it. |
+| `log` stops instead of printing | An entry in view is damaged, oversized, or not private enough to trust. | Bridge prints no unverified text. Archive old entries only when no sync is running, and keep the log private. |
+| A sync was interrupted | Some complete files may have landed; the baseline only advances after verification. | Run the same command again with the same options. |
+
+## More
+
+- [Guided examples](docs/EXAMPLES.md) run every mode on disposable
+  folders and check the results as they go.
+- [DESIGN.md](DESIGN.md) explains the internals and recovery boundaries.
+- [CHANGELOG.md](CHANGELOG.md) summarizes what changed in 1.0.0.
+- [Release preparation](docs/RELEASING.md) describes building and
+  checking the native release archives.
+- [BACKLOG.md](BACKLOG.md) lists the planned work.
+- [Relic](https://github.com/DanielMellen-University/Relic) is the
+  language Bridge is written in.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
