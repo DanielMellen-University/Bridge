@@ -29,6 +29,23 @@ Bridge keeps two folders the same. It copies changes one way by default and reco
 
 The build uses Relic's CMake support (`relic_add_program`). Relic is pinned to commit `c0759ada29ecb3720e6f0d2469b5c3791b15d02a`, fetched by CMake, or taken from `-DRELIC_SOURCE_DIR`.
 
+## Component boundaries
+
+The Relic modules decide; the native C layer touches the disk in the
+ways that need operating system guarantees. Scanning, comparing,
+planning, classification, and reporting are pure decisions over the two
+trees and the recorded baseline, which is why preview and sync can
+share one plan: preview prints it, sync hands it to the apply step.
+Anything that must not follow a symlink, must publish a file atomically,
+must keep a folder private, or must check a digest goes through the
+native layer instead of being approximated in Relic.
+
+State belongs to the destination. The one-way record, the journal, the
+two-way baseline, conflict copies, trash, and undo data all live under
+`DEST/.bridge/`, bound to the ordered pair that created them. A record
+from one pair is never treated as a baseline for another, and preview
+and scan create none of it.
+
 ## Scanning
 
 Each root is checked first: it must exist, be a folder and be listable. Trailing slashes are removed from the root, except for a root such as `/` or `C:/`.
