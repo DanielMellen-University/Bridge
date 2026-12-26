@@ -13,4 +13,4 @@
 11. Private append-only operation log for completed and controlled incomplete syncs (done, #8).
 12. Undo command that reverses the last sync recorded with --record-undo (done, #12).
 13. Release v1.0.0 with docs and examples: preparation (done, #13); publishing is separate.
-14. Portfolio polish: README with badges, quick start, architecture diagram and a real demo recording, accurate description and topics.
+14. Portfolio polish: README with badges, quick start, architecture diagram and a real demo recording, accurate description and topics (done, #14).
