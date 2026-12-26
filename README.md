@@ -407,6 +407,139 @@ log, Bridge reports this separately and exits 3; this does not undo copied
 files or the baseline. Writing the log therefore requires access to its
 private folder even when there is no data to copy.
 
+## Two-way sync
+
+Two-way sync is opt-in. Both folders must already exist, must not overlap or
+use linked paths, and must be supplied in the same order each time.
+
+```sh
+bridge sync --two-way --preview left right
+bridge sync --two-way left right
+bridge sync --two-way --delete --preview left right
+bridge sync --two-way --delete left right
+bridge log right
+```
+
+The first run copies new paths in either direction without guessing which of
+two different existing versions should win. On later runs, Bridge copies a
+change to the side that still matches their last successful sync. If both
+sides changed differently, Bridge reports the conflict and changes neither.
+Resolve the differences yourself and preview again. A previous one-way record
+is not enough to decide a conflict or deletion: reconcile any differing paths
+that record tracked before adopting the two-way baseline.
+
+Only `--two-way --delete` propagates recorded deletions. An unchanged
+counterpart is moved out of the live tree only after Bridge verifies its
+recoverable contents and original path in private trash. An empty directory
+also gets a path receipt. Bridge refuses deletion against edited, excluded,
+or unsafe paths. Preview first and keep a backup if needed; plain one-way
+sync remains copy/update-only, and one-way `--delete` is not supported.
+Ignore patterns apply to both roots. Two-way sync is content-only:
+`--permissions` remains available for one-way sync and scan.
+
+The pair-bound last-success record and directional operation entries live
+under the right folder's private `.bridge/log/`. The default one-way sync
+still uses its previous record. Preview does not create metadata. New copies
+use atomic staging and prior bytes are checked before replacing existing
+files. A failed or interrupted operation may have completed some individual
+actions; Bridge advances the baseline only after it verifies both trees.
+Do not run overlapping sync processes or edit the roots while Bridge applies
+a plan. A blocked restoration can retain the displaced object in a private
+`.bridge-stage-*` folder for manual recovery instead of discarding it.
+
+Two-way sync uses the Windows system digest provider or OpenSSL's Crypto
+library on supported POSIX builds. Without a provider, one-way sync remains
+available and two-way sync fails closed. Each file snapshot is limited to
+64 MiB, and path count, depth, record size, and journal actions are bounded.
+
+## Preserve two-way conflicts without resolving them
+
+When two previously synchronized folders disagree about a file, first review
+what would be kept:
+
+```sh
+bridge sync --two-way --keep-conflicts --preview left right
+bridge sync --two-way --keep-conflicts left right
+bridge log right
+```
+
+This opt-in mode saves separate byte-exact copies with `left-` and `right-`
+labels under the right folder's private `.bridge/log/conflicts/` directory.
+The output shows the original path and archive filename. A conflicting edit
+and deletion keep only the surviving edit; the deleted path stays missing.
+Copying conflicts does not choose a winner, advance the last-success record,
+or apply unrelated copies or deletions. An unresolved conflict still exits
+with status 1, even when preservation succeeds. This option cannot be combined
+with `--delete`.
+
+A first run without an established two-way baseline and incompatible objects
+such as a file versus a folder are reported, not copied or resolved. Without
+the flag, conflicts stop normal sync as before. An existing immutable copy is
+reused only after its bytes and private file identity are checked; a different
+or unsafe existing object blocks preservation. A retry after interruption can
+reuse a verified complete copy and write its missing counterpart. Do not edit
+the selected folders or archive directory while Bridge is in progress.
+The usual file-size limits apply, and one invocation can add at most 1 GiB of
+new conflict copies. No archive is deleted for you; keep copies until manual
+resolution or move them to an appropriate backup.
+
+## Recoverable trash for explicit two-way deletions
+
+With `bridge sync --two-way --delete LEFT RIGHT`, a file Bridge would otherwise
+remove is saved under `.bridge/log/trash/` in the folder where it still existed.
+The command prints the relative path of its recovery receipt. Keep the two
+files with the same attempt name together:
+
+- `*.path` is a text receipt with the file kind, original relative path, byte
+  length and SHA-256 digest. A path byte outside printable ASCII, or a literal
+  backslash, appears as `\xHH` so control characters cannot forge a field.
+- `*.payload` contains the original file bytes. An empty-directory receipt
+  has `kind dir` and no payload.
+
+To recover manually, locate the receipt, check the path and digest, and copy
+the paired payload to a safe name without overwriting another file. An empty
+directory can be recreated manually. Bridge does not automatically restore,
+purge or reuse entries. Repeated deletions get different attempt names, even
+when the path and bytes repeat. An interrupted attempt can leave a protected
+partial or complete entry; a retry uses a new name. Inspect both the live
+folders and the receipt/payload pair if an attempt is interrupted. Do not edit
+or move the roots or the private trash while a sync is in progress. This is
+per-file recovery, not a whole-sync transaction or a power-loss guarantee.
+Up to 1 GiB of new recoverable contents can be planned in one invocation.
+
+## Undo the last recorded sync
+
+Undo is explicit in both directions. Add `--record-undo` to the sync you may
+want to reverse, then run `undo` with the same two folders in the same order:
+
+```sh
+bridge sync --record-undo SOURCE DEST
+bridge sync --two-way --delete --record-undo LEFT RIGHT
+bridge undo --preview SOURCE DEST
+bridge undo SOURCE DEST
+```
+
+Recording keeps protected copies of overwritten bytes and the previous
+last-sync record under the right folder's private `.bridge/log/undo/`
+directory, bound to that ordered pair of folders. Preview lists the inverse
+actions and writes nothing. Undo restores overwritten files, restores files
+and folders a recorded two-way deletion moved to private trash, moves files
+and folders the sync created into private trash instead of discarding them,
+and restores the previous last-sync record (or removes it when the recorded
+sync was the first). The recovery copies are retained, and the undo is
+written to the sync log.
+
+Only the latest recorded sync can be undone, and only while both folders
+still match its verified result. Undo refuses with exit 3 when there is
+nothing recorded to undo, when a later unrecorded sync has superseded the
+recorded one, when any affected path or its peer changed after the sync,
+when a folder the sync created now holds other files, or when the protected
+recovery data is damaged or unsafe. A refused undo changes nothing. Syncs
+run without `--record-undo` cannot be undone. Recording is content-only, so
+it cannot be combined with `--permissions` or `--keep-conflicts`, and the
+destination folder must already exist. Keep a backup as well: this reverses
+one recorded sync, it is not a general history or a power-loss guarantee.
+
 ## Exit codes
 
 | Code | Meaning |
@@ -476,139 +609,6 @@ One-way and two-way state have different purposes:
 ordered pair. The private log, conflict copies, trash and undo records
 may contain sensitive names or saved bytes. Do not put those directories
 in shared release files or casually clear them while a sync is active.
-
-### Two-way sync
-
-Two-way sync is opt-in. Both folders must already exist, must not overlap or
-use linked paths, and must be supplied in the same order each time.
-
-```sh
-bridge sync --two-way --preview left right
-bridge sync --two-way left right
-bridge sync --two-way --delete --preview left right
-bridge sync --two-way --delete left right
-bridge log right
-```
-
-The first run copies new paths in either direction without guessing which of
-two different existing versions should win. On later runs, Bridge copies a
-change to the side that still matches their last successful sync. If both
-sides changed differently, Bridge reports the conflict and changes neither.
-Resolve the differences yourself and preview again. A previous one-way record
-is not enough to decide a conflict or deletion: reconcile any differing paths
-that record tracked before adopting the two-way baseline.
-
-Only `--two-way --delete` propagates recorded deletions. An unchanged
-counterpart is moved out of the live tree only after Bridge verifies its
-recoverable contents and original path in private trash. An empty directory
-also gets a path receipt. Bridge refuses deletion against edited, excluded,
-or unsafe paths. Preview first and keep a backup if needed; plain one-way
-sync remains copy/update-only, and one-way `--delete` is not supported.
-Ignore patterns apply to both roots. Two-way sync is content-only:
-`--permissions` remains available for one-way sync and scan.
-
-The pair-bound last-success record and directional operation entries live
-under the right folder's private `.bridge/log/`. The default one-way sync
-still uses its previous record. Preview does not create metadata. New copies
-use atomic staging and prior bytes are checked before replacing existing
-files. A failed or interrupted operation may have completed some individual
-actions; Bridge advances the baseline only after it verifies both trees.
-Do not run overlapping sync processes or edit the roots while Bridge applies
-a plan. A blocked restoration can retain the displaced object in a private
-`.bridge-stage-*` folder for manual recovery instead of discarding it.
-
-Two-way sync uses the Windows system digest provider or OpenSSL's Crypto
-library on supported POSIX builds. Without a provider, one-way sync remains
-available and two-way sync fails closed. Each file snapshot is limited to
-64 MiB, and path count, depth, record size, and journal actions are bounded.
-
-### Preserve two-way conflicts without resolving them
-
-When two previously synchronized folders disagree about a file, first review
-what would be kept:
-
-```sh
-bridge sync --two-way --keep-conflicts --preview left right
-bridge sync --two-way --keep-conflicts left right
-bridge log right
-```
-
-This opt-in mode saves separate byte-exact copies with `left-` and `right-`
-labels under the right folder's private `.bridge/log/conflicts/` directory.
-The output shows the original path and archive filename. A conflicting edit
-and deletion keep only the surviving edit; the deleted path stays missing.
-Copying conflicts does not choose a winner, advance the last-success record,
-or apply unrelated copies or deletions. An unresolved conflict still exits
-with status 1, even when preservation succeeds. This option cannot be combined
-with `--delete`.
-
-A first run without an established two-way baseline and incompatible objects
-such as a file versus a folder are reported, not copied or resolved. Without
-the flag, conflicts stop normal sync as before. An existing immutable copy is
-reused only after its bytes and private file identity are checked; a different
-or unsafe existing object blocks preservation. A retry after interruption can
-reuse a verified complete copy and write its missing counterpart. Do not edit
-the selected folders or archive directory while Bridge is in progress.
-The usual file-size limits apply, and one invocation can add at most 1 GiB of
-new conflict copies. No archive is deleted for you; keep copies until manual
-resolution or move them to an appropriate backup.
-
-### Recoverable trash for explicit two-way deletions
-
-With `bridge sync --two-way --delete LEFT RIGHT`, a file Bridge would otherwise
-remove is saved under `.bridge/log/trash/` in the folder where it still existed.
-The command prints the relative path of its recovery receipt. Keep the two
-files with the same attempt name together:
-
-- `*.path` is a text receipt with the file kind, original relative path, byte
-  length and SHA-256 digest. A path byte outside printable ASCII, or a literal
-  backslash, appears as `\xHH` so control characters cannot forge a field.
-- `*.payload` contains the original file bytes. An empty-directory receipt
-  has `kind dir` and no payload.
-
-To recover manually, locate the receipt, check the path and digest, and copy
-the paired payload to a safe name without overwriting another file. An empty
-directory can be recreated manually. Bridge does not automatically restore,
-purge or reuse entries. Repeated deletions get different attempt names, even
-when the path and bytes repeat. An interrupted attempt can leave a protected
-partial or complete entry; a retry uses a new name. Inspect both the live
-folders and the receipt/payload pair if an attempt is interrupted. Do not edit
-or move the roots or the private trash while a sync is in progress. This is
-per-file recovery, not a whole-sync transaction or a power-loss guarantee.
-Up to 1 GiB of new recoverable contents can be planned in one invocation.
-
-### Undo the last recorded sync
-
-Undo is explicit in both directions. Add `--record-undo` to the sync you may
-want to reverse, then run `undo` with the same two folders in the same order:
-
-```sh
-bridge sync --record-undo SOURCE DEST
-bridge sync --two-way --delete --record-undo LEFT RIGHT
-bridge undo --preview SOURCE DEST
-bridge undo SOURCE DEST
-```
-
-Recording keeps protected copies of overwritten bytes and the previous
-last-sync record under the right folder's private `.bridge/log/undo/`
-directory, bound to that ordered pair of folders. Preview lists the inverse
-actions and writes nothing. Undo restores overwritten files, restores files
-and folders a recorded two-way deletion moved to private trash, moves files
-and folders the sync created into private trash instead of discarding them,
-and restores the previous last-sync record (or removes it when the recorded
-sync was the first). The recovery copies are retained, and the undo is
-written to the sync log.
-
-Only the latest recorded sync can be undone, and only while both folders
-still match its verified result. Undo refuses with exit 3 when there is
-nothing recorded to undo, when a later unrecorded sync has superseded the
-recorded one, when any affected path or its peer changed after the sync,
-when a folder the sync created now holds other files, or when the protected
-recovery data is damaged or unsafe. A refused undo changes nothing. Syncs
-run without `--record-undo` cannot be undone. Recording is content-only, so
-it cannot be combined with `--permissions` or `--keep-conflicts`, and the
-destination folder must already exist. Keep a backup as well: this reverses
-one recorded sync, it is not a general history or a power-loss guarantee.
 
 ## More
 
