@@ -61,7 +61,7 @@ name=bridge_1.0.0_linux_amd64
 stage="$out/$name"
 mkdir "$stage" "$stage/docs"
 cp build-release/bridge "$stage/"
-cp README.md LICENSE CHANGELOG.md DESIGN.md BACKLOG.md "$stage/"
+cp README.md LICENSE CHANGELOG.md DESIGN.md "$stage/"
 cp docs/EXAMPLES.md docs/RELEASING.md "$stage/docs/"
 (
     cd "$out"
@@ -104,7 +104,7 @@ $out = Join-Path ([IO.Path]::GetTempPath()) ('bridge-release-' + [Guid]::NewGuid
 $stage = Join-Path $out $name
 New-Item -ItemType Directory -Path (Join-Path $stage 'docs') -ErrorAction Stop | Out-Null
 Copy-Item -LiteralPath $bridge -Destination $stage -ErrorAction Stop
-Copy-Item -LiteralPath README.md,LICENSE,CHANGELOG.md,DESIGN.md,BACKLOG.md -Destination $stage -ErrorAction Stop
+Copy-Item -LiteralPath README.md,LICENSE,CHANGELOG.md,DESIGN.md -Destination $stage -ErrorAction Stop
 Copy-Item -LiteralPath docs/EXAMPLES.md,docs/RELEASING.md -Destination (Join-Path $stage 'docs') -ErrorAction Stop
 Push-Location $out
 try {
@@ -139,7 +139,7 @@ does not apply on Windows.
 2. Keep each archive beside its matching `.sha256` file. Recompute the
    digest independently and compare it to the checksum. Confirm the
    archive lists only the named release directory, the binary, license,
-   README, changelog, design, backlog, examples and release notes.
+   README, changelog, design, examples and release notes.
 3. Extract each ZIP into a new directory on its target platform. Confirm
    the extracted binary reports `bridge 1.0.0`. Report the platform you
    actually ran and any recipe or runtime dependency you did not verify.
