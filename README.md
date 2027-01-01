@@ -723,7 +723,6 @@ native bindings.
 - [CHANGELOG.md](CHANGELOG.md) summarizes what changed in 1.0.0.
 - [Release preparation](docs/RELEASING.md) describes building and
   checking the native release archives.
-- [BACKLOG.md](BACKLOG.md) lists the planned work.
 - [Relic](https://github.com/DanielMellen-University/Relic) is the
   language Bridge is written in.
 
